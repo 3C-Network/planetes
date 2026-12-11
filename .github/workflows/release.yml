@@ -31,7 +31,8 @@ jobs:
       # (installateur, latest.yml, blockmap) sans se gêner, puis on la publie d'un coup.
       - name: Préparer la version en brouillon
         shell: bash
-        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "$TAG" --notes "Installer : télécharger Planetes-Setup-${TAG#v}.exe ci-dessous."
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "$TAG" --notes "Pour installer, télécharger Planetes-Setup-${TAG#v}.exe ci-dessous."
 
       - name: Fabriquer l'installateur Windows et l'ajouter à la version
         run: npx electron-builder --win --publish always
