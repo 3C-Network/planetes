@@ -1,6 +1,6 @@
 {
   "name": "planetes",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Planètes : QG partagé pour suivre et piloter les agents Claude Code de l'équipe",
   "main": "main.js",
   "private": true,
