@@ -45,8 +45,23 @@ const OUTILS = [
     }
   },
   {
+    name: 'signaler_blocage',
+    description:
+      "Signale à l'humain que tu ne peux pas avancer seul (média indispensable absent, commande refusée, " +
+      'quota épuisé, script incohérent). Après cet appel, termine ton tour : sa réponse arrivera dans un prochain message.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        message: { type: 'string', description: "Le problème et ce qu'il te faut, en une ou deux phrases, en français." }
+      },
+      required: ['message']
+    }
+  },
+  {
     name: 'livrer',
-    description: "Signale qu'un livrable est terminé et rangé dans le dossier de la production.",
+    description:
+      "Signale que ta part du travail est terminée et rangée dans le dossier de la production. " +
+      "L'appli transmet alors le dossier à l'agent suivant de la chaîne.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -64,6 +79,7 @@ const REPONSES = {
   demander_validation:
     "Demande transmise à l'humain. Termine maintenant ton tour par un court résumé et ne modifie plus rien : " +
     'sa réponse arrivera dans un prochain message.',
+  signaler_blocage: "Blocage transmis à l'humain. Termine maintenant ton tour : sa réponse arrivera dans un prochain message.",
   livrer: 'Livraison enregistrée.'
 };
 

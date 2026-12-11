@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('planetesAgents', {
   verifier: () => ipcRenderer.invoke('agents-verifier'),
   proposer: (agent, sujet, owner) => ipcRenderer.invoke('agents-proposer', String(agent), String(sujet), String(owner || '')),
   valider: (agent, decision, remarque) => ipcRenderer.invoke('agents-valider', String(agent), decision === 'ok' ? 'ok' : 'corriger', String(remarque || '')),
+  repondre: (agent, texte) => ipcRenderer.invoke('agents-repondre', String(agent), String(texte || '')),
+  lancer: (agent) => ipcRenderer.invoke('agents-lancer', String(agent)),
   arreter: (agent) => ipcRenderer.invoke('agents-arreter', String(agent)),
   reprendre: (agent) => ipcRenderer.invoke('agents-reprendre', String(agent)),
   ouvrir: (chemin) => ipcRenderer.invoke('agents-ouvrir', String(chemin)),

@@ -1,5 +1,5 @@
 // Planètes : processus principal Electron.
-// Connexion et présence : Supabase (src/net.js). Agents réels : agents/supervisor.js (Plume pour l'instant).
+// Connexion et présence : Supabase (src/net.js). Agents réels : agents/supervisor.js (Plume, Écho, Raccord, Buzz).
 const { app, BrowserWindow, Menu, ipcMain } = require('electron');
 const path = require('path');
 const superviseur = require('./agents/supervisor');
