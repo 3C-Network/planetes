@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Planche de l'équipe (dev)</title>
+<style>body{margin:0;background:#0d0b1e;color:#f4f1ff;font:700 14px sans-serif}#s{position:relative;width:1440px;height:900px}.l{position:absolute;transform:translateX(-50%)}</style>
+<script src="../src/vox.js"></script><script src="../src/team.js"></script></head>
+<body><div id="s"></div>
+<script>
+var roles = [['ecrivain', 'Plume'], ['son', 'Écho'], ['monteur', 'Raccord'], ['publieur', 'Buzz'], ['biblio', 'Navette']];
+var faces = ['y', 'x', '-y', '-x'], h = '';
+var extra = location.search.slice(1);
+roles.forEach(function (r, i) {
+  faces.forEach(function (f, j) {
+    var S = new VOX.Scene(44, 150 + i * 280, 190 + j * 200);
+    var o = { role: r[0], face: f, load: ['#ffc23d', '#5cc8ff'] };
+    if (extra === 'etats') { o.state = ['work', 'err', 'idle', 'idle'][j]; o.hold = j === 2 ? '#ff8fc4' : null; o.idea = j === 3; o.sel = j === 3; }
+    TEAM_GFX.person(S, 0, 0, o);
+    h += VOX.render([S]).map(function (x) { return '<div style="' + x.style + '"></div>'; }).join('');
+  });
+  h += '<div class="l" style="left:' + (150 + i * 280) + 'px;top:870px">' + r[1] + '</div>';
+});
+document.getElementById('s').innerHTML = h;
+</script></body></html>

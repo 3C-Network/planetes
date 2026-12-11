@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<base href="../src/">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:">
+<title>Planètes · test présence (faux Supabase)</title>
+<link rel="stylesheet" href="../node_modules/@fontsource/pixelify-sans/500.css">
+<link rel="stylesheet" href="../node_modules/@fontsource/pixelify-sans/700.css">
+<link rel="stylesheet" href="../node_modules/@fontsource/nunito/500.css">
+<link rel="stylesheet" href="../node_modules/@fontsource/nunito/700.css">
+<link rel="stylesheet" href="../node_modules/@fontsource/nunito/800.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+    <div id="stars" aria-hidden="true"></div>
+    <div id="home" class="view"></div>
+    <div id="office" class="view hidden"></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </div>
+</div>
+<script src="vox.js"></script>
+<script src="scenes.js"></script>
+<script src="data.js"></script>
+<script src="team.js"></script>
+<script src="office.js"></script>
+  <script src="../dev/fake-config.js"></script>
+  <script src="../dev/fake-supabase.js"></script>
+  <script src="net.js"></script>
+  <script src="qg.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
