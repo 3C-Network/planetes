@@ -1,18 +1,65 @@
 {
   "name": "planetes",
   "version": "0.1.0",
-  "description": "Planètes : suivre et piloter ses agents Claude Code (prototype visuel)",
+  "description": "Planètes : QG partagé pour suivre et piloter les agents Claude Code de l'équipe",
   "main": "main.js",
   "private": true,
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never",
+    "release": "npm version patch && git push --follow-tags",
+    "release:minor": "npm version minor && git push --follow-tags"
   },
   "devDependencies": {
-    "electron": "^39.0.0"
+    "electron": "^39.0.0",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "@fontsource/nunito": "^5.0.0",
     "@fontsource/pixelify-sans": "^5.0.0",
-    "@supabase/supabase-js": "^2.120.0"
+    "@supabase/supabase-js": "^2.120.0",
+    "electron-updater": "^6.8.11"
+  },
+  "author": "3C-Network",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/3C-Network/planetes.git"
+  },
+  "build": {
+    "appId": "com.3cnetwork.planetes",
+    "productName": "Planètes",
+    "artifactName": "Planetes-Setup-${version}.${ext}",
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "3C-Network",
+        "repo": "planetes",
+        "releaseType": "release"
+      }
+    ]
   }
 }

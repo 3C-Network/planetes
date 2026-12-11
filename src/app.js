@@ -26,7 +26,7 @@
   // ---------- Accueil ----------
   var appName = (window.PLANETES_CONFIG && window.PLANETES_CONFIG.appName) || 'Planètes';
   document.title = appName;
-  var homeGeo = null;
+  var homeGeo = null, homeExtras = [];
   function meName() { var s = NET.snapshot(); return s.me ? s.me.name : 'Pierre'; }
   function avatar(name, color, size) {
     return '<span class="av" style="width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size * 0.5) + 'px;background:' + color + '">' + esc(name.charAt(0).toUpperCase()) + '</span>';
@@ -55,6 +55,7 @@
       '<div aria-hidden="true">' + faces(homeGeo.faces) + ovs(homeGeo.ov) + '</div>' +
       '<button class="hit" id="go-shorts" aria-label="Ouvrir l’environnement Shorts" style="left:870px;top:140px;width:360px;height:440px"></button>' +
       '<div id="planet-tip" class="paper" style="left:1238px;top:280px">' + tipHtml() + '</div>';
+    homeExtras.forEach(function (el) { $('home').appendChild(el); });
 
     var go = $('go-shorts'), tip = $('planet-tip');
     var show = function () { tip.innerHTML = tipHtml(); tip.classList.add('on'); }, hide = function () { tip.classList.remove('on'); };
@@ -103,5 +104,23 @@
     var tip = $('planet-tip'); if (tip && tip.classList.contains('on')) tip.innerHTML = tipHtml();
   });
   NET.start();
+
+  // ---------- Version et mises à jour (appli installée uniquement) ----------
+  if (window.planetesApp) {
+    planetesApp.version().then(function (v) {
+      var el = document.createElement('div'); el.className = 'appver'; el.textContent = 'Version ' + v;
+      $('home').appendChild(el); homeExtras.push(el);
+    });
+    planetesApp.onUpdateReady(function (v) {
+      var bar = $('update');
+      if (!bar) {
+        bar = document.createElement('div'); bar.id = 'update'; bar.className = 'update paper'; bar.setAttribute('role', 'status');
+        bar.innerHTML = '<span></span><button class="btn primary mini" type="button">Redémarrer</button>';
+        bar.querySelector('button').addEventListener('click', function () { planetesApp.restartToUpdate(); });
+        $('stage').appendChild(bar);
+      }
+      bar.firstChild.textContent = 'Nouvelle version ' + v + ' prête';
+    });
+  }
   setInterval(function () { var tip = $('planet-tip'); if (where === 'home' && tip && tip.classList.contains('on')) tip.innerHTML = tipHtml(); }, 2000);
 })();

@@ -10,6 +10,29 @@ npm install
 npm start
 ```
 
+## Installer et mettre à jour
+
+**Installer (une seule fois par PC)** : télécharger `Planetes-Setup-x.y.z.exe` dans la dernière version publiée sur
+https://github.com/3C-Network/planetes/releases, puis le lancer. Windows affiche « Windows a protégé votre ordinateur »
+car l'appli n'est pas signée : **Informations complémentaires → Exécuter quand même**.
+
+**Mises à jour** : l'appli installée vérifie au lancement puis toutes les heures s'il existe une nouvelle version,
+la télécharge en arrière-plan et affiche « Nouvelle version prête · Redémarrer ». Sans clic, elle s'installe à la prochaine fermeture.
+
+**Publier une nouvelle version** (depuis ce dossier, une fois les changements commités) :
+
+```
+npm run release          # petite mise à jour : 0.2.0 → 0.2.1
+npm run release:minor    # nouveauté plus importante : 0.2.1 → 0.3.0
+```
+
+La commande crée le numéro de version et l'envoie sur GitHub ; la tâche « Publier une version »
+(`.github/workflows/release.yml`) fabrique alors l'installateur et le publie (compter 5 à 10 minutes).
+Suivi : onglet **Actions** du dépôt.
+
+Fabriquer l'installateur en local (test) : `npm run dist` → dossier `dist/`. Le chemin du dossier doit faire moins
+de 200 caractères environ, sinon l'outil d'installation échoue.
+
 ## Le QG coop (planète Shorts)
 
 Un grand plateau de coworking, plus grand que l'écran : on glisse pour se déplacer, on zoome à la molette,
@@ -71,6 +94,8 @@ Dans ton bureau : clic sur l'étagère pour valider ou corriger, clic sur un age
 | `src/team.js` | Les 5 personnages et la pièce, à n'importe quelle échelle |
 | `src/office.js` | Simulation d'un bureau, son dessin, sa vue détaillée |
 | `src/qg.js` | QG coop : plateau navigable, 3 bureaux, hall, coffre vidéo, Drive |
+| `preload.js` | Pont minimal page ↔ programme : version et mises à jour |
+| `.github/workflows/release.yml` | Publication automatique d'une version sur GitHub |
 | `src/config.js` | Adresse du projet Supabase et clé publique (vides = mode démo) |
 | `src/net.js` | Connexion par e-mail + mot de passe et présence en direct |
 | `supabase/setup.sql` | Table de l'équipe et règles d'accès, à lancer dans Supabase |

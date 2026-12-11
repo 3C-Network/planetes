@@ -1,0 +1,30 @@
+# Publie une nouvelle version de Planètes à chaque étiquette « v1.2.3 » envoyée sur GitHub
+# (créée par « npm run release »). Les applis installées la récupèrent toutes seules.
+name: Publier une version
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Fabriquer et publier l'installateur Windows
+        run: npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -183,3 +183,8 @@ aside h3 { margin: 0 0 8px; font-size: 15px; }
 .linkbtn.sm { font-size: 12px; white-space: nowrap; }
 .qcard summary { font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 8px; }
 .count-s { padding: 1px 8px; border-radius: 10px; background: #2e2463; color: #d6d1f5; font-size: 12px; }
+
+/* Version et mise à jour */
+.appver { position: absolute; left: 40px; bottom: 28px; font-size: 12px; font-weight: 700; color: #5d5596; }
+.update { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 16px; font-size: 14px; font-weight: 800; box-shadow: 0 10px 28px rgba(0,0,0,.45); border-width: 2px; }
+.update .btn.mini { min-height: 34px; box-shadow: none; border-width: 2px; }

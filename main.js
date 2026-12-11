@@ -1,12 +1,14 @@
 // Planètes : processus principal Electron.
-// Prototype visuel : aucune session Claude Code n'est lancée, les agents sont simulés.
-const { app, BrowserWindow, Menu } = require('electron');
+// Les agents sont encore simulés ; la connexion et la présence passent par Supabase (src/net.js).
+const { app, BrowserWindow, Menu, ipcMain } = require('electron');
 const path = require('path');
 
-app.setAppUserModelId('Planetes');
+app.setAppUserModelId('com.3cnetwork.planetes');
+
+let win = null;
 
 function createWindow() {
-  const win = new BrowserWindow({
+  win = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 960,
@@ -17,7 +19,8 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js')
     }
   });
   Menu.setApplicationMenu(null);
@@ -28,8 +31,29 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
 }
 
+// ---------- Mises à jour automatiques ----------
+// Seulement dans l'appli installée : au lancement puis toutes les heures, elle regarde la dernière
+// version publiée sur GitHub (3C-Network/planetes), la télécharge en arrière-plan, puis propose
+// « Redémarrer ». Sans clic, la mise à jour s'installe à la prochaine fermeture de l'appli.
+function setupUpdates() {
+  if (!app.isPackaged) return;
+  const { autoUpdater } = require('electron-updater');
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-downloaded', (info) => {
+    if (win && !win.isDestroyed()) win.webContents.send('update-ready', info.version);
+  });
+  autoUpdater.on('error', (err) => console.log('[mise à jour] ' + (err && err.message ? err.message : err)));
+  const check = () => autoUpdater.checkForUpdates().catch((err) => console.log('[mise à jour] ' + err.message));
+  check();
+  setInterval(check, 60 * 60 * 1000);
+  ipcMain.on('update-restart', () => autoUpdater.quitAndInstall());
+}
+ipcMain.handle('app-version', () => app.getVersion());
+
 app.whenReady().then(() => {
   createWindow();
+  setupUpdates();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
