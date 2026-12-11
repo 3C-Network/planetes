@@ -32,6 +32,8 @@
     "files": [
       "main.js",
       "preload.js",
+      "agents/**/*",
+      "mcp/**/*",
       "src/**/*",
       "package.json"
     ],
@@ -60,6 +62,9 @@
         "repo": "planetes",
         "releaseType": "release"
       }
+    ],
+    "asarUnpack": [
+      "mcp/**"
     ]
   }
 }

@@ -2,7 +2,7 @@
 var DATA = {
   steps: ['Script', 'Validation 1', 'Voix', 'Alignement', 'Aperçu', 'Validation 2', 'Kit de publication'],
   agents: [
-    { id: 'a1', st: 'wait', step: 1, name: 'Script · FNAF : était-il seul dans le costume ?', station: 'Bureau d’écriture', since: 'depuis 12 min',
+    { id: 'a1', st: 'wait', step: 1, name: 'Script · Démo : les secrets du Puppet', station: 'Bureau d’écriture', since: 'depuis 12 min',
       log: [['14:02', 'Dossier de production créé'], ['14:03', 'Recherche web : 9 pages consultées'], ['14:09', 'sources.md : 11 faits, 2 à confirmer'], ['14:14', 'script.md EN et FR prêt pour la validation 1']],
       files: ['script.md', 'sources.md'] },
     { id: 'a2', st: 'work', step: 3, name: 'Production · FNAF 3, partie 1', station: 'Cabine son', since: 'depuis 3 min',

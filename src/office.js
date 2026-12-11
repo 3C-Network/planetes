@@ -42,7 +42,7 @@ var OFFICE = (function () {
     { id: 'publieur', name: 'Buzz', role: 'Publieur', home: 'PB', pick: 'F', items: 'Casquette verte, cravate et téléphone. Prépare le kit de publication sur son PC.' },
     { id: 'biblio', name: 'Navette', role: 'Bibliothécaire', home: 'A', items: 'Nœud papillon, lunettes et chariot. Apporte les dossiers à la bonne personne et glisse les vidéos finies dans le tube du coffre.' }
   ];
-  var STAGE = { script: 'Écriture du script', review1: 'Script à valider', voix: 'Voix et alignement', montage: 'Montage', review2: 'Aperçu à valider', publication: 'Kit de publication', route: 'En route', coffre: 'Envoyée au coffre vidéo' };
+  var STAGE = { script: 'Écriture du script', review1: 'Script à valider', voix: 'Voix et alignement', montage: 'Montage', review2: 'Aperçu à valider', publication: 'Kit de publication', route: 'En route', coffre: 'Envoyée au coffre vidéo', valide: 'Script validé · voix à l’étape suivante' };
   var DUR = { script: 9, voix: 8, montage: 9, publication: 7, reprise: 5 };
   var TASK = { script: 'Écrit le script', voix: 'Enregistre la voix', montage: 'Monte la vidéo', publication: 'Prépare le kit de publication', reprise: 'Reprend selon les remarques' };
 
@@ -96,9 +96,19 @@ var OFFICE = (function () {
         var m = team[id];
         if (m.busy || m.path.length) return;
         if (id === 'biblio') return thinkLibrarian(m);
+        if (o.real && id === 'ecrivain' && o.realWork) return thinkRealWriter(m);
         if (m.tasks.length) return startTask(m);
         wander(m);
       });
+    }
+    // Plume piloté par Claude Code : il file à son pupitre et y reste tant que la session travaille.
+    function thinkRealWriter(m) {
+      if (m.node !== m.def.home) {
+        m.busy = true; m.seat = null; m.activity = 'Va à son pupitre'; o.dirty = true;
+        goTo(m, m.def.home, function () { m.busy = false; m.state = 'work'; o.dirty = true; });
+        return;
+      }
+      if (m.state !== 'work') { m.state = 'work'; o.dirty = true; }
     }
     function taken(s) { return Object.keys(team).some(function (k) { return team[k].seat === s; }); }
     function wander(m) {
@@ -224,7 +234,7 @@ var OFFICE = (function () {
       due.forEach(function (x) { x.fn(); });
       moveAll(dt);
       think();
-      if (o.simT > o.nextIdeaAt) { o.nextIdeaAt = o.simT + 40 + Math.random() * 20; if (o.prods.filter(function (p) { return p.stage !== 'coffre'; }).length < 4) o.newIdea(); }
+      if (!o.real && o.simT > o.nextIdeaAt) { o.nextIdeaAt = o.simT + 40 + Math.random() * 20; if (o.prods.filter(function (p) { return p.stage !== 'coffre'; }).length < 4) o.newIdea(); }
     };
     o.reviews = function () { return o.shelf.filter(function (p) { return p.stage === 'review1' || p.stage === 'review2'; }); };
     o.counts = function () {
@@ -232,6 +242,63 @@ var OFFICE = (function () {
       Object.keys(team).forEach(function (k) { if (team[k].state === 'work') c.work++; if (team[k].state === 'err') c.err++; });
       if (!o.online) c.work = 0;
       return c;
+    };
+
+    // ----- Mode réel : Plume est une vraie session Claude Code (agents/supervisor.js) -----
+    // Le bureau perd ses données de démonstration ; les autres agents attendent les étapes suivantes.
+    o.real = false; o.realWork = false; o.realSeen = 0; o.realProd = null; o.ag = null; o.agSnap = null;
+    o.goReal = function () {
+      if (o.real) return;
+      o.real = true; o.prods = []; o.shelf = []; o.logs = []; o.timers = []; o.errDone = true; o.archived = 0;
+      Object.keys(team).forEach(function (id) {
+        var m = team[id];
+        m.tasks = []; m.jobs = []; m.hold = null; m.load = []; m.blocked = null; m.busy = false; m.wait = null;
+        m.state = 'idle'; m.idea = false; m.path = []; m.onArrive = null; m.seat = null; m.activity = 'Disponible';
+      });
+      o.dirty = true;
+    };
+    function prodById(id) { return o.prods.filter(function (p) { return p.id === id; })[0]; }
+    o.syncReal = function (snap) {
+      var a = snap && snap.agents && snap.agents.plume;
+      if (!o.real || !a) return;
+      o.ag = a; o.agSnap = snap;
+      var w = team.ecrivain, t = a.tache, p = null;
+      if (t) {
+        p = prodById('real-' + t.id);
+        if (!p) { p = makeProd(t.titre || t.sujet, 'script'); p.id = 'real-' + t.id; p.real = true; }
+        p.title = t.titre || t.sujet; p.dossier = t.dossier || ''; o.realProd = p;
+      }
+      (a.journal || []).forEach(function (l) {
+        if (l.n <= o.realSeen) return;
+        o.realSeen = l.n;
+        o.logs.push({ t: l.t, who: 'Plume', msg: l.texte, kind: l.genre, prod: null });
+        if (o.logs.length > 200) o.logs.shift();
+      });
+      var last = (a.journal || []).filter(function (l) { return l.genre !== 'humain'; }).slice(-1)[0];
+      o.realWork = a.statut === 'travail';
+      if (o.realWork) { w.activity = last ? last.texte : 'Se met au travail'; if (w.state !== 'work' && w.node === w.def.home && !w.path.length) w.state = 'work'; }
+      else { if (w.state === 'work') { w.state = 'idle'; w.busy = false; } w.activity = AGENTS.label(a.statut); }
+      if (a.statut === 'erreur') w.state = 'err'; else if (w.state === 'err') w.state = 'idle';
+      if (p) {
+        var onShelf = o.shelf.indexOf(p) >= 0;
+        p.valid = a.validation || null;
+        if (a.statut === 'attente' && a.validation) {
+          if (!onShelf && p.stage !== 'route') {
+            p.stage = 'route';
+            if (w.node === w.def.home && !w.path.length) { w.busy = true; w.state = 'idle'; handOff(w, p, 'A', function () { toShelf(p, 'review1', 'Navette', 'Script posé sur l’étagère des validations'); }); }
+            else toShelf(p, 'review1', 'Navette', 'Script posé sur l’étagère des validations');
+          }
+        } else if (a.statut === 'travail') {
+          if (onShelf) { o.shelf = o.shelf.filter(function (q) { return q !== p; }); }
+          if (p.stage !== 'route') p.stage = 'script';
+        } else if (t && t.etat === 'valide' && p.stage !== 'valide') {
+          if (onShelf) {
+            p.stage = 'route';
+            team.biblio.jobs.push({ from: 'A', to: 'SP', prod: p, fromShelf: true, onPick: function () { }, onDrop: function () { p.stage = 'valide'; log('Navette', 'Script validé déposé chez Écho', p); } });
+          } else if (p.stage !== 'route') p.stage = 'valide';
+        }
+      }
+      o.dirty = true;
     };
 
     // Point de départ propre à chaque bureau.
@@ -314,7 +381,8 @@ var OFFICE = (function () {
       if (big) {
         q('[data-arm]').textContent = 'Archives · ' + o.archived;
         var c = q('[data-cost]');
-        if (c) c.innerHTML = '<div class="pix" style="font-size:13px;color:#5cc8ff">TOKENS · ' + esc(o.owner.name.toUpperCase()) + '</div>' +
+        if (c && o.real) c.innerHTML = quotaHtml(o);
+        else if (c) c.innerHTML = '<div class="pix" style="font-size:13px;color:#5cc8ff">TOKENS · ' + esc(o.owner.name.toUpperCase()) + '</div>' +
           '<div style="display:flex;justify-content:space-between"><span>Aujourd\'hui</span><span>' + ((o.me ? 182 : 96) + Math.floor(o.simT / 4)) + ' k</span></div>' +
           '<div style="display:flex;justify-content:space-between"><span>Abonnement</span><span>personnel</span></div>' +
           '<div style="display:flex;justify-content:space-between"><span>Session 5 h</span><span>' + (o.me ? 38 : 21) + ' %</span></div>' +
@@ -348,6 +416,17 @@ var OFFICE = (function () {
     return { draw: draw, select: function (id) { sel = id; }, kit: function () { return k; } };
   }
 
+  // Tableau du mur en mode réel : les limites de l'abonnement Claude, telles que Claude Code les envoie.
+  function pct(w) { return w && typeof w.utilization === 'number' ? Math.round(w.utilization * 100) + ' %' : '—'; }
+  function quotaHtml(o) {
+    var s = o.agSnap || {}, q = s.quota, f = q && q.fenetres || {}, pr = s.pret || {};
+    var row = function (a, b, c) { return '<div style="display:flex;justify-content:space-between' + (c ? ';color:' + c : '') + '"><span>' + a + '</span><span>' + b + '</span></div>'; };
+    var reset = q && q.repriseA ? ('0' + new Date(q.repriseA).getHours()).slice(-2) + ':' + ('0' + new Date(q.repriseA).getMinutes()).slice(-2) : '—';
+    return '<div class="pix" style="font-size:13px;color:#5cc8ff">CLAUDE · ' + esc((pr.offre || 'abonnement').toUpperCase()) + '</div>' +
+      row('Session 5 h', pct(f.five_hour)) + row('Semaine', pct(f.seven_day)) + row('Remise à zéro', reset) +
+      row('Plume', o.ag ? esc(AGENTS.label(o.ag.statut)).replace('Attend votre validation', 'Attend') : '—', '#6fdc8c');
+  }
+
   // ---------- Vue détaillée d'un bureau ----------
   var DOT = { work: '#5cc8ff', err: '#ff6b6b', idle: '#8a82c4' };
   function stateOf(m) { return m.state === 'err' ? 'err' : m.state === 'work' ? 'work' : 'idle'; }
@@ -356,7 +435,7 @@ var OFFICE = (function () {
   // hooks : { back(), toast(msg), paused(), togglePause() }
   function detail(root, o, hooks) {
     var mk = function (night) { return G.make(29, 472, 302, o.owner.color, { night: night, partition: !!o.partition }); };
-    var ui = { mode: 'team', sel: null }, lastPanel = -1, theirs = !o.me;
+    var ui = { mode: 'team', sel: null }, lastPanel = -1, theirs = !o.me, lastHtml = '';
     root.innerHTML =
       '<header class="topbar env" style="right:auto;width:1100px;z-index:3000">' +
         '<div style="display:flex;align-items:center;gap:16px">' +
@@ -374,13 +453,64 @@ var OFFICE = (function () {
       onShelf: function () { ui = { mode: 'shelf', sel: null }; v.select(null); o.dirty = true; }
     });
     q('[data-back]').addEventListener('click', hooks.back);
-    if (q('[data-idea]')) q('[data-idea]').addEventListener('click', function () { if (!o.online) return; o.newIdea(); hooks.toast('Nouveau sujet transmis à Plume'); });
+    if (q('[data-idea]')) q('[data-idea]').addEventListener('click', function () {
+      if (o.real) { ui = { mode: 'member', sel: 'ecrivain', focus: true }; v.select('ecrivain'); o.dirty = true; return; }
+      if (!o.online) return; o.newIdea(); hooks.toast('Nouveau sujet transmis à Plume');
+    });
+    // Actions envoyées au superviseur ; les erreurs s'affichent en bas de l'écran.
+    function act(promise, done) {
+      promise.then(function (r) { if (r && r.ok === false && r.erreur) hooks.toast(r.erreur); else if (done) done(r); })
+        .catch(function (e) { hooks.toast('Erreur : ' + e.message); });
+    }
+    function realPlume() {
+      var a = o.ag || { statut: 'libre', journal: [] }, s = o.agSnap, block = AGENTS.blocker(s), h = '';
+      var mine = o.logs.filter(function (l) { return l.who === 'Plume'; }).slice(-12);
+      var st = a.statut === 'travail' ? 'work' : a.statut === 'erreur' ? 'err' : 'idle';
+      h += '<button class="btn small" data-pback style="align-self:flex-start">← Agents</button>' +
+        '<div><div style="font-size:12px;font-weight:800;color:#a59ee0">Écrivain · Claude Code</div><h2 class="pix">Plume</h2>' +
+        '<span style="display:inline-block;padding:4px 10px;border-radius:8px;border:2px solid #07051a;background:' + DOT[st] + ';color:#0d0b1e;font-size:13px;font-weight:800">' + esc(AGENTS.label(a.statut)) + '</span></div>';
+      if (block) {
+        h += '<div class="box" style="border-color:#7f5a1d;font-size:13px;line-height:1.45">' + esc(block) +
+          (s && s.pret && s.pret.verifie && s.pret.connecte && !s.pret.studioOk ? '<div style="margin-top:10px"><button class="btn second" data-studio>Choisir le dossier du studio</button></div>' : '') +
+          (s && s.pret && s.pret.verifie ? '<div style="margin-top:10px"><button class="btn small" data-recheck>Vérifier à nouveau</button></div>' : '') + '</div>';
+      }
+      if (a.tache) h += '<div class="box" style="font-size:13px;line-height:1.45"><b>' + esc(a.tache.titre || a.tache.sujet) + '</b>' + (a.tache.dossier ? '<br><span style="color:#a59ee0">' + esc(a.tache.dossier) + '</span>' : '') + '</div>';
+      if (a.statut === 'erreur' && a.erreur) h += '<div class="box" style="border-color:#7f1d1d;font-size:13px;line-height:1.45;color:#ffb4b4">' + esc(a.erreur) + '</div>';
+      if (a.statut === 'dort' && a.repriseA) h += '<div class="box" style="font-size:13px;line-height:1.45">Limite de l’abonnement atteinte. Plume reprendra seul vers <b>' + ('0' + new Date(a.repriseA).getHours()).slice(-2) + ':' + ('0' + new Date(a.repriseA).getMinutes()).slice(-2) + '</b> si l’appli est ouverte.</div>';
+      h += '<div class="box"><h3 class="pix">Journal</h3><div class="journal">' +
+        (mine.length ? mine.map(function (l) { return '<div class="log k-' + esc(l.kind || 'info') + '"><b>' + l.t + '</b><span>' + esc(l.msg) + '</span></div>'; }).join('') : '<div style="font-size:12.5px;color:#a59ee0">Rien pour l’instant.</div>') + '</div></div>';
+      h += '<div style="display:flex;flex-direction:column;gap:10px;margin-top:auto">';
+      if (a.statut === 'libre' && !block) {
+        h += '<label class="fl" for="plume-sujet">Sujet de la prochaine vidéo</label>' +
+          '<textarea id="plume-sujet" class="field" data-keep="sujet" rows="3" maxlength="300" placeholder="Ex. : FNAF, était-il seul dans le costume ?"></textarea>' +
+          '<button class="btn primary" data-launch>Lancer Plume</button>' +
+          '<div style="font-size:12px;color:#a59ee0;line-height:1.4">Plume écrit le script et les sources dans le dépôt du studio, avec votre abonnement Claude, puis attend votre validation.</div>';
+      } else if (a.statut === 'travail') {
+        h += '<button class="btn second" data-stop>Arrêter Plume</button>';
+      } else if (a.statut === 'attente') {
+        h += '<button class="btn primary" data-pshelf>Voir la validation</button>';
+      } else if (a.statut === 'erreur' || a.statut === 'interrompu' || a.statut === 'dort') {
+        h += (a.sessionId && !block ? '<button class="btn primary" data-resume>Reprendre</button>' : '') + '<button class="btn second" data-stop>Abandonner</button>';
+      }
+      return h + '</div>';
+    }
+    function realReview(p) {
+      var vv = p.valid || {}, files = vv.fichiers || [];
+      return '<div class="box" style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;gap:10px;align-items:flex-start"><span class="sq" style="margin-top:4px;background:' + p.color + '"></span><div><div style="font-weight:800;font-size:14px">' + esc(vv.titre || p.title) + '</div><div style="font-size:12px;color:#a59ee0">Validation ' + (vv.etape || 1) + ' · ' + esc(vv.dossier || '') + '</div></div></div>' +
+        (vv.resume ? '<div class="resume">' + esc(vv.resume) + '</div>' : '') +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap">' + files.map(function (f) { return '<button class="file filebtn" data-open="' + esc(vv.dossier + '/' + f) + '" title="Ouvrir">' + esc(f) + '</button>'; }).join('') + '</div>' +
+        '<label class="fl" for="plume-remarque">Remarques (obligatoires pour corriger)</label>' +
+        '<textarea id="plume-remarque" class="field" data-keep="remarque" rows="3" maxlength="2000" placeholder="Ce qu’il faut changer…"></textarea>' +
+        '<div style="display:flex;gap:8px"><button class="btn primary" style="flex:1" data-rok>Valider</button><button class="btn second" style="flex:1" data-rfix>Corriger</button></div></div>';
+    }
     function paint() { }
 
     function panel() {
       var pn = q('[data-panel]'), h = '', team = o.team;
       if (!o.online) h += '<div class="box" style="border-color:#4b3f8f;font-size:13px;line-height:1.45"><b>' + esc(o.owner.name) + ' est hors ligne.</b><br>Les agents sont en pause. L’activité reprendra à sa prochaine connexion.</div>';
-      if (ui.mode === 'member' && ui.sel) {
+      if (ui.mode === 'member' && ui.sel === 'ecrivain' && o.real && !theirs) {
+        h += realPlume();
+      } else if (ui.mode === 'member' && ui.sel) {
         var m = team[ui.sel], st = o.online ? stateOf(m) : 'idle';
         var mine = o.logs.filter(function (l) { return l.who === m.def.name; }).slice(-6);
         h += '<button class="btn small" data-pback style="align-self:flex-start">← Agents</button>' +
@@ -398,13 +528,15 @@ var OFFICE = (function () {
         h += '<button class="btn small" data-pback style="align-self:flex-start">← Agents</button>' +
           '<div><div style="font-size:12px;font-weight:800;color:#a59ee0">Validations</div><h2 class="pix">' + (list.length ? list.length + ' en attente' : 'Aucune validation en attente') + '</h2></div>' +
           list.map(function (p) {
+            if (p.real && !theirs) return realReview(p);
             return '<div class="box" style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;gap:10px;align-items:flex-start"><span class="sq" style="margin-top:4px;background:' + p.color + '"></span><div><div style="font-weight:800;font-size:14px">' + esc(p.title) + '</div><div style="font-size:12px;color:#a59ee0">' + STAGE[p.stage] + '</div></div></div>' +
               '<div style="display:flex;gap:6px"><span class="file">' + (p.stage === 'review1' ? 'script.md' : 'rendus/apercu.mp4') + '</span></div>' +
               (theirs ? '<div style="font-size:12px;color:#a59ee0">Validation réservée à ' + esc(o.owner.name) + '</div>'
                 : '<div style="display:flex;gap:8px"><button class="btn primary" style="flex:1" data-ok="' + p.id + '">Valider</button><button class="btn second" style="flex:1" data-fix="' + p.id + '">Corriger</button></div>') + '</div>';
           }).join('') +
           (moving.length ? '<div style="font-size:12.5px;color:#a59ee0">Navette va chercher : ' + moving.map(function (p) { return esc(p.title); }).join(', ') + '</div>' : '') +
-          (list.length ? '' : '<div style="font-size:13px;color:#d6d1f5;line-height:1.45">Les scripts et aperçus à valider apparaîtront ici.</div>');
+          (list.length ? '' : '<div style="font-size:13px;color:#d6d1f5;line-height:1.45">Les scripts et aperçus à valider apparaîtront ici.</div>') +
+          (o.real ? o.prods.filter(function (p) { return p.stage === 'valide'; }).map(function (p) { return '<div class="log"><span class="sq" style="margin-top:3px;background:#6fdc8c"></span><span><b style="color:#f4f1ff">' + esc(p.title) + '</b><br>' + STAGE.valide + '</span></div>'; }).join('') : '');
       } else {
         var w = o.reviews().length;
         h += '<div><div style="font-size:12px;font-weight:800;color:#a59ee0">' + (theirs ? 'Bureau de ' + esc(o.owner.name) : 'Mon bureau') + ' · ' + (o.online ? 'en ligne' : 'hors ligne') + '</div><h2 class="pix">Agents</h2></div>' +
@@ -417,7 +549,13 @@ var OFFICE = (function () {
           '<div class="box"><h3 class="pix">En production</h3><div style="display:flex;flex-direction:column;gap:6px">' +
             (o.prods.filter(function (p) { return p.stage !== 'coffre'; }).map(function (p) { return '<div class="log"><span class="sq" style="margin-top:3px;background:' + p.color + '"></span><span><b style="color:#f4f1ff">' + esc(p.title) + '</b><br>' + STAGE[p.stage] + '</span></div>'; }).join('') || '<div style="font-size:12.5px;color:#a59ee0">Rien en cours.</div>') + '</div></div>';
       }
+      if (h === lastHtml) return;
+      lastHtml = h;
+      var keep = {}, fe = document.activeElement, fk = fe && pn.contains(fe) ? fe.getAttribute('data-keep') : null, ss = fk ? fe.selectionStart : 0, se = fk ? fe.selectionEnd : 0;
+      Array.prototype.forEach.call(pn.querySelectorAll('[data-keep]'), function (e) { keep[e.getAttribute('data-keep')] = e.value; });
       pn.innerHTML = h;
+      Array.prototype.forEach.call(pn.querySelectorAll('[data-keep]'), function (e) { var k = e.getAttribute('data-keep'); if (keep[k] != null) e.value = keep[k]; if (k === fk) { e.focus(); try { e.setSelectionRange(ss, se); } catch (x) { } } });
+      if (ui.focus) { ui.focus = false; var tf = pn.querySelector('[data-keep="sujet"]'); if (tf) tf.focus(); }
       var qq = function (s) { return pn.querySelector(s); };
       var each = function (s, fn) { Array.prototype.forEach.call(pn.querySelectorAll(s), fn); };
       var byId = function (id) { return o.prods.filter(function (p) { return p.id === id; })[0]; };
@@ -428,13 +566,33 @@ var OFFICE = (function () {
       each('[data-member]', function (b) { b.addEventListener('click', function () { ui = { mode: 'member', sel: b.getAttribute('data-member') }; v.select(ui.sel); o.dirty = true; }); });
       each('[data-ok]', function (b) { b.addEventListener('click', function () { o.validate(byId(b.getAttribute('data-ok'))); }); });
       each('[data-fix]', function (b) { b.addEventListener('click', function () { o.correct(byId(b.getAttribute('data-fix'))); }); });
+      var AP = window.AGENTS && AGENTS.api;
+      if (AP) {
+        var val = function (k) { var e = pn.querySelector('[data-keep="' + k + '"]'); return e ? e.value.trim() : ''; };
+        var clear = function (k) { var e = pn.querySelector('[data-keep="' + k + '"]'); if (e) e.value = ''; lastHtml = ''; };
+        if (qq('[data-launch]')) qq('[data-launch]').addEventListener('click', function () {
+          var sujet = val('sujet'); if (!sujet) { hooks.toast('Écrivez un sujet'); return; }
+          act(AP.proposer('plume', sujet, o.owner.name), function () { clear('sujet'); hooks.toast('Sujet transmis à Plume'); });
+        });
+        if (qq('[data-keep="sujet"]')) qq('[data-keep="sujet"]').addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) qq('[data-launch]').click(); });
+        if (qq('[data-stop]')) qq('[data-stop]').addEventListener('click', function () { act(AP.arreter('plume')); });
+        if (qq('[data-resume]')) qq('[data-resume]').addEventListener('click', function () { act(AP.reprendre('plume')); });
+        if (qq('[data-studio]')) qq('[data-studio]').addEventListener('click', function () { act(AP.choisirStudio()); });
+        if (qq('[data-recheck]')) qq('[data-recheck]').addEventListener('click', function () { act(AP.verifier()); });
+        if (qq('[data-rok]')) qq('[data-rok]').addEventListener('click', function () { act(AP.valider('plume', 'ok', val('remarque')), function () { clear('remarque'); hooks.toast('Script validé'); }); });
+        if (qq('[data-rfix]')) qq('[data-rfix]').addEventListener('click', function () {
+          if (!val('remarque')) { hooks.toast('Écrivez d’abord ce qu’il faut corriger'); var e = pn.querySelector('[data-keep="remarque"]'); if (e) e.focus(); return; }
+          act(AP.valider('plume', 'corriger', val('remarque')), function () { clear('remarque'); hooks.toast('Corrections transmises à Plume'); });
+        });
+        each('[data-open]', function (b) { b.addEventListener('click', function () { act(AP.ouvrir(b.getAttribute('data-open'))); }); });
+      }
       each('[data-todo]', function (b) { b.addEventListener('click', function () { hooks.toast('« ' + b.getAttribute('data-todo') + ' » : bientôt disponible'); }); });
     }
     var seenOnline = null;
     return {
       draw: function (t) {
         v.draw(t);
-        if (seenOnline !== o.online) { seenOnline = o.online; q('[data-sub]').textContent = (theirs ? 'Lecture seule · ' : '') + (o.online ? 'En ligne · 5 agents' : 'Hors ligne'); o.dirty = true; }
+        if (seenOnline !== o.online) { seenOnline = o.online; q('[data-sub]').textContent = (theirs ? 'Lecture seule · ' : '') + (o.online ? (o.real && !theirs ? 'En ligne · Plume relié à Claude Code' : 'En ligne · 5 agents') : 'Hors ligne'); o.dirty = true; }
         if (o.dirty && t - lastPanel > 0.25) { o.dirty = false; lastPanel = t; panel(); }
       },
       paint: paint

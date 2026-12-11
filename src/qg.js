@@ -17,7 +17,7 @@ var QG = (function () {
     { key: 'pierre', dx: 0, owner: { name: 'Pierre', color: '#ffc23d' }, me: true, online: true, archived: 14, scriptedError: true,
       ideas: ['FNAF 3, partie 2', 'Le mystère de Golden Freddy', 'Les secrets du Puppet', 'Springtrap expliqué', 'Qui est le Marionnettiste ?'],
       seed: function (o, s) {
-        s.shelf('FNAF : était-il seul dans le costume ?', 'review1');
+        s.shelf('Démo · Les secrets du Puppet', 'review1');
         s.task('son', 'voix', 'FNAF 3, partie 1');
         s.task('publieur', 'publication', 'FNAF : la nuit 6 expliquée');
         s.sit('ecrivain', 'M3', 3, 'Discute à la table commune');
@@ -47,6 +47,15 @@ var QG = (function () {
     o.since = hhmm();
     return o;
   });
+  // ---------- Agents réels (appli de bureau) ----------
+  // Mon bureau passe en mode réel : Plume y est une vraie session Claude Code. Les bureaux des
+  // collègues restent simulés jusqu'au partage de l'état (étape 3).
+  function realDesk() {
+    if (!window.AGENTS || !AGENTS.available()) return;
+    sims.forEach(function (o) { if (o.me && !o.real) { o.goReal(); if (AGENTS.snap()) o.syncReal(AGENTS.snap()); } });
+  }
+  if (window.AGENTS) AGENTS.on(function (s) { sims.forEach(function (o) { if (o.real && o.me) o.syncReal(s); }); });
+
   // ---------- Présence réelle (NET) ----------
   // Mode démo : boutons Connecter / Déconnecter. Mode QG partagé : un bureau est allumé quand son
   // propriétaire a l'appli ouverte et connectée ; les noms viennent de la table `members`.
@@ -64,6 +73,8 @@ var QG = (function () {
         if (sims[i].online !== on) { sims[i].setOnline(on); sims[i].since = hhmm(); }
       });
     }
+    // Le bureau réel n'est connu qu'une fois connecté (ou en démo, sans Supabase).
+    if (s.state === 'live' || s.state === 'demo') realDesk();
     lastCards = -1;
     netUI();
   }

@@ -1,7 +1,8 @@
 // Planètes : processus principal Electron.
-// Les agents sont encore simulés ; la connexion et la présence passent par Supabase (src/net.js).
+// Connexion et présence : Supabase (src/net.js). Agents réels : agents/supervisor.js (Plume pour l'instant).
 const { app, BrowserWindow, Menu, ipcMain } = require('electron');
 const path = require('path');
+const superviseur = require('./agents/supervisor');
 
 app.setAppUserModelId('com.3cnetwork.planetes');
 
@@ -28,6 +29,7 @@ function createWindow() {
   win.webContents.on('console-message', (e) => {
     if (e.level === 'warning' || e.level === 'error') console.log('[page ' + e.level + '] ' + e.message);
   });
+  superviseur.init(win);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
 }
 
@@ -52,6 +54,7 @@ function setupUpdates() {
 ipcMain.handle('app-version', () => app.getVersion());
 
 app.whenReady().then(() => {
+  superviseur.demarrer();
   createWindow();
   setupUpdates();
   app.on('activate', () => {
