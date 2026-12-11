@@ -13,6 +13,9 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -24,7 +27,15 @@ jobs:
       - name: Installer les dépendances
         run: npm ci
 
-      - name: Fabriquer et publier l'installateur Windows
+      # La version est d'abord créée en brouillon : electron-builder y dépose tous ses fichiers
+      # (installateur, latest.yml, blockmap) sans se gêner, puis on la publie d'un coup.
+      - name: Préparer la version en brouillon
+        shell: bash
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "$TAG" --notes "Installer : télécharger Planetes-Setup-${TAG#v}.exe ci-dessous."
+
+      - name: Fabriquer l'installateur Windows et l'ajouter à la version
         run: npx electron-builder --win --publish always
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publier la version
+        shell: bash
+        run: gh release edit "$TAG" --draft=false --latest
