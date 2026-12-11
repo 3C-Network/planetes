@@ -9,7 +9,7 @@ var AGENTS = (function () {
     api.etat().then(set).then(function () { return api.verifier(); }).then(set);
   }
   // Libellés des états envoyés par le superviseur.
-  var LABEL = { libre: 'Disponible', travail: 'Au travail', attente: 'Attend votre validation', dort: 'En pause · limite atteinte', erreur: 'Bloqué', interrompu: 'Interrompu' };
+  var LABEL = { libre: 'Disponible', travail: 'Au travail', dort: 'En pause · limite atteinte', erreur: 'Bloqué', interrompu: 'Interrompu' };
   return {
     available: function () { return !!api; },
     snap: function () { return snap; },
@@ -22,6 +22,15 @@ var AGENTS = (function () {
       if (!s.pret.installe) return 'Claude Code n’est pas installé sur ce PC.';
       if (!s.pret.connecte) return 'Claude Code n’est pas connecté. Ouvrez un terminal, tapez « claude » et connectez-vous avec votre compte.';
       if (!s.pret.studioOk) return 'Le dossier du studio (agents-video-studio) est introuvable.';
+      return '';
+    },
+    // Problème qui empêche Écho et Raccord de lancer les commandes du studio.
+    studioBlocker: function (s) {
+      s = s || snap;
+      if (!s || !s.pret || !s.pret.verifie) return 'Vérification du studio…';
+      if (!s.pret.studioOk) return 'Le dossier du studio (agents-video-studio) est introuvable.';
+      if (!s.pret.npm) return 'Node.js (npm) n’est pas installé sur ce PC.';
+      if (!s.pret.dependances) return 'Les outils du studio ne sont pas installés : lancez « npm install » dans le dossier studio du dépôt.';
       return '';
     },
     api: api

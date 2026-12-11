@@ -42,7 +42,7 @@ var OFFICE = (function () {
     { id: 'publieur', name: 'Buzz', role: 'Publieur', home: 'PB', pick: 'F', items: 'Casquette verte, cravate et téléphone. Prépare le kit de publication sur son PC.' },
     { id: 'biblio', name: 'Navette', role: 'Bibliothécaire', home: 'A', items: 'Nœud papillon, lunettes et chariot. Apporte les dossiers à la bonne personne et glisse les vidéos finies dans le tube du coffre.' }
   ];
-  var STAGE = { script: 'Écriture du script', review1: 'Script à valider', voix: 'Voix et alignement', montage: 'Montage', review2: 'Aperçu à valider', publication: 'Kit de publication', route: 'En route', coffre: 'Envoyée au coffre vidéo', valide: 'Script validé · voix à l’étape suivante' };
+  var STAGE = { script: 'Écriture du script', review1: 'Script à valider', voix: 'Voix et alignement', montage: 'Montage', review2: 'Aperçu à valider', publication: 'Kit de publication', route: 'En route', coffre: 'Envoyée au coffre vidéo', valide: 'Script validé · voix à l’étape suivante', preparation: 'Préparation de la narration', apercu: 'Rendu de l’aperçu', final: 'Rendu final', prete: 'Prête à publier' };
   var DUR = { script: 9, voix: 8, montage: 9, publication: 7, reprise: 5 };
   var TASK = { script: 'Écrit le script', voix: 'Enregistre la voix', montage: 'Monte la vidéo', publication: 'Prépare le kit de publication', reprise: 'Reprend selon les remarques' };
 
@@ -96,15 +96,15 @@ var OFFICE = (function () {
         var m = team[id];
         if (m.busy || m.path.length) return;
         if (id === 'biblio') return thinkLibrarian(m);
-        if (o.real && id === 'ecrivain' && o.realWork) return thinkRealWriter(m);
+        if (o.real && REAL[id] && o.realWork[id]) return thinkRealWorker(m);
         if (m.tasks.length) return startTask(m);
         wander(m);
       });
     }
-    // Plume piloté par Claude Code : il file à son pupitre et y reste tant que la session travaille.
-    function thinkRealWriter(m) {
+    // Agent réel au travail : il file à son poste et y reste tant que sa tâche tourne.
+    function thinkRealWorker(m) {
       if (m.node !== m.def.home) {
-        m.busy = true; m.seat = null; m.activity = 'Va à son pupitre'; o.dirty = true;
+        m.busy = true; m.seat = null; m.activity = 'Va à son poste'; o.dirty = true;
         goTo(m, m.def.home, function () { m.busy = false; m.state = 'work'; o.dirty = true; });
         return;
       }
@@ -244,9 +244,12 @@ var OFFICE = (function () {
       return c;
     };
 
-    // ----- Mode réel : Plume est une vraie session Claude Code (agents/supervisor.js) -----
-    // Le bureau perd ses données de démonstration ; les autres agents attendent les étapes suivantes.
-    o.real = false; o.realWork = false; o.realSeen = 0; o.realProd = null; o.ag = null; o.agSnap = null;
+    // ----- Mode réel : les agents de mon bureau sont pilotés par le superviseur (agents/supervisor.js) -----
+    // Plume et Buzz sont des sessions Claude Code ; Écho et Raccord lancent les commandes du studio.
+    // Le bureau perd ses données de démonstration ; Navette attend à l'étagère.
+    var REAL = { ecrivain: 'plume', son: 'echo', monteur: 'raccord', publieur: 'buzz' };
+    var REAL_STAGE = { script: 'script', v1: 'review1', preparation: 'preparation', voix: 'voix', apercu: 'apercu', v2: 'review2', final: 'final', kit: 'publication', prete: 'prete' };
+    o.real = false; o.realWork = {}; o.realSeen = {}; o.agSnap = null;
     o.goReal = function () {
       if (o.real) return;
       o.real = true; o.prods = []; o.shelf = []; o.logs = []; o.timers = []; o.errDone = true; o.archived = 0;
@@ -259,45 +262,38 @@ var OFFICE = (function () {
     };
     function prodById(id) { return o.prods.filter(function (p) { return p.id === id; })[0]; }
     o.syncReal = function (snap) {
-      var a = snap && snap.agents && snap.agents.plume;
-      if (!o.real || !a) return;
-      o.ag = a; o.agSnap = snap;
-      var w = team.ecrivain, t = a.tache, p = null;
-      if (t) {
-        p = prodById('real-' + t.id);
-        if (!p) { p = makeProd(t.titre || t.sujet, 'script'); p.id = 'real-' + t.id; p.real = true; }
-        p.title = t.titre || t.sujet; p.dossier = t.dossier || ''; o.realProd = p;
-      }
-      (a.journal || []).forEach(function (l) {
-        if (l.n <= o.realSeen) return;
-        o.realSeen = l.n;
-        o.logs.push({ t: l.t, who: 'Plume', msg: l.texte, kind: l.genre, prod: null });
-        if (o.logs.length > 200) o.logs.shift();
+      if (!o.real || !snap || !snap.agents) return;
+      o.agSnap = snap;
+      var list = [];
+      (snap.productions || []).forEach(function (sp) {
+        var id = 'real-' + sp.id, p = prodById(id);
+        if (!p) { p = makeProd(sp.titre || sp.sujet, 'script'); p.id = id; p.real = true; }
+        p.rid = sp.id; p.title = sp.titre || sp.sujet; p.dossier = sp.dossier || ''; p.valid = sp.validation || null; p.suspendu = !!sp.suspendu;
+        p.stage = REAL_STAGE[sp.etape] || 'script';
+        var rev = p.stage === 'review1' || p.stage === 'review2';
+        if (rev && p.seenStage !== p.stage && p.seenStage !== undefined) tell('review', p);
+        p.seenStage = p.stage;
+        list.push(p);
       });
-      var last = (a.journal || []).filter(function (l) { return l.genre !== 'humain'; }).slice(-1)[0];
-      o.realWork = a.statut === 'travail';
-      if (o.realWork) { w.activity = last ? last.texte : 'Se met au travail'; if (w.state !== 'work' && w.node === w.def.home && !w.path.length) w.state = 'work'; }
-      else { if (w.state === 'work') { w.state = 'idle'; w.busy = false; } w.activity = AGENTS.label(a.statut); }
-      if (a.statut === 'erreur') w.state = 'err'; else if (w.state === 'err') w.state = 'idle';
-      if (p) {
-        var onShelf = o.shelf.indexOf(p) >= 0;
-        p.valid = a.validation || null;
-        if (a.statut === 'attente' && a.validation) {
-          if (!onShelf && p.stage !== 'route') {
-            p.stage = 'route';
-            if (w.node === w.def.home && !w.path.length) { w.busy = true; w.state = 'idle'; handOff(w, p, 'A', function () { toShelf(p, 'review1', 'Navette', 'Script posé sur l’étagère des validations'); }); }
-            else toShelf(p, 'review1', 'Navette', 'Script posé sur l’étagère des validations');
-          }
-        } else if (a.statut === 'travail') {
-          if (onShelf) { o.shelf = o.shelf.filter(function (q) { return q !== p; }); }
-          if (p.stage !== 'route') p.stage = 'script';
-        } else if (t && t.etat === 'valide' && p.stage !== 'valide') {
-          if (onShelf) {
-            p.stage = 'route';
-            team.biblio.jobs.push({ from: 'A', to: 'SP', prod: p, fromShelf: true, onPick: function () { }, onDrop: function () { p.stage = 'valide'; log('Navette', 'Script validé déposé chez Écho', p); } });
-          } else if (p.stage !== 'route') p.stage = 'valide';
-        }
-      }
+      o.prods = list;
+      o.shelf = list.filter(function (p) { return p.stage === 'review1' || p.stage === 'review2'; });
+      o.archived = list.filter(function (p) { return p.stage === 'prete'; }).length;
+      Object.keys(REAL).forEach(function (mid) {
+        var aid = REAL[mid], a = snap.agents[aid], m = team[mid];
+        if (!a || !m) return;
+        (a.journal || []).forEach(function (l) {
+          if (l.n <= (o.realSeen[aid] || 0)) return;
+          o.realSeen[aid] = l.n;
+          o.logs.push({ t: l.t, who: m.def.name, msg: l.texte, kind: l.genre, prod: l.prod ? 'real-' + l.prod : null });
+          if (o.logs.length > 300) o.logs.shift();
+        });
+        var last = (a.journal || []).filter(function (l) { return l.genre !== 'humain'; }).slice(-1)[0];
+        var work = a.statut === 'travail';
+        o.realWork[mid] = work;
+        if (work) { m.activity = last ? last.texte : 'Se met au travail'; if (m.state !== 'work' && m.node === m.def.home && !m.path.length) m.state = 'work'; }
+        else { if (m.state === 'work') { m.state = 'idle'; m.busy = false; } m.activity = AGENTS.label(a.statut); }
+        if (a.statut === 'erreur') m.state = 'err'; else if (m.state === 'err') m.state = 'idle';
+      });
       o.dirty = true;
     };
 
@@ -424,7 +420,7 @@ var OFFICE = (function () {
     var reset = q && q.repriseA ? ('0' + new Date(q.repriseA).getHours()).slice(-2) + ':' + ('0' + new Date(q.repriseA).getMinutes()).slice(-2) : '—';
     return '<div class="pix" style="font-size:13px;color:#5cc8ff">CLAUDE · ' + esc((pr.offre || 'abonnement').toUpperCase()) + '</div>' +
       row('Session 5 h', pct(f.five_hour)) + row('Semaine', pct(f.seven_day)) + row('Remise à zéro', reset) +
-      row('Plume', o.ag ? esc(AGENTS.label(o.ag.statut)).replace('Attend votre validation', 'Attend') : '—', '#6fdc8c');
+      row('Au travail', (s.agents ? Object.keys(s.agents).filter(function (k) { return s.agents[k].statut === 'travail'; }).length : 0) + ' / 4', '#6fdc8c');
   }
 
   // ---------- Vue détaillée d'un bureau ----------
@@ -462,54 +458,71 @@ var OFFICE = (function () {
       promise.then(function (r) { if (r && r.ok === false && r.erreur) hooks.toast(r.erreur); else if (done) done(r); })
         .catch(function (e) { hooks.toast('Erreur : ' + e.message); });
     }
-    function realPlume() {
-      var a = o.ag || { statut: 'libre', journal: [] }, s = o.agSnap, block = AGENTS.blocker(s), h = '';
-      var mine = o.logs.filter(function (l) { return l.who === 'Plume'; }).slice(-12);
+    var REAL_ROLE = { ecrivain: 'plume', son: 'echo', monteur: 'raccord', publieur: 'buzz' };
+    var KIND = { plume: 'Claude Code', buzz: 'Claude Code · modèle léger', echo: 'Commandes du studio · sans Claude', raccord: 'Commandes du studio · sans Claude' };
+    var IDLE_TXT = { echo: 'Écho prend la voix et l’alignement dès qu’un script validé est préparé.', raccord: 'Raccord rend l’aperçu, puis le rendu final après votre validation 2.', buzz: 'Buzz rédige le kit de publication dès que les rendus finaux sont prêts.' };
+    function hm(t) { var d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+    function realAgent(mid) {
+      var aid = REAL_ROLE[mid], m = o.team[mid], s = o.agSnap || {}, a = (s.agents && s.agents[aid]) || { statut: 'libre' };
+      var claude = aid === 'plume' || aid === 'buzz', block = claude ? AGENTS.blocker(s) : AGENTS.studioBlocker(s), h = '';
       var st = a.statut === 'travail' ? 'work' : a.statut === 'erreur' ? 'err' : 'idle';
+      var mine = o.logs.filter(function (l) { return l.who === m.def.name; }).slice(-12);
+      var cur = a.prod ? o.prods.filter(function (p) { return p.rid === a.prod; })[0] : null;
       h += '<button class="btn small" data-pback style="align-self:flex-start">← Agents</button>' +
-        '<div><div style="font-size:12px;font-weight:800;color:#a59ee0">Écrivain · Claude Code</div><h2 class="pix">Plume</h2>' +
+        '<div><div style="font-size:12px;font-weight:800;color:#a59ee0">' + esc(m.def.role) + ' · ' + KIND[aid] + '</div><h2 class="pix">' + esc(m.def.name) + '</h2>' +
         '<span style="display:inline-block;padding:4px 10px;border-radius:8px;border:2px solid #07051a;background:' + DOT[st] + ';color:#0d0b1e;font-size:13px;font-weight:800">' + esc(AGENTS.label(a.statut)) + '</span></div>';
       if (block) {
         h += '<div class="box" style="border-color:#7f5a1d;font-size:13px;line-height:1.45">' + esc(block) +
-          (s && s.pret && s.pret.verifie && s.pret.connecte && !s.pret.studioOk ? '<div style="margin-top:10px"><button class="btn second" data-studio>Choisir le dossier du studio</button></div>' : '') +
-          (s && s.pret && s.pret.verifie ? '<div style="margin-top:10px"><button class="btn small" data-recheck>Vérifier à nouveau</button></div>' : '') + '</div>';
+          (s.pret && s.pret.verifie && !s.pret.studioOk ? '<div style="margin-top:10px"><button class="btn second" data-studio>Choisir le dossier du studio</button></div>' : '') +
+          (s.pret && s.pret.verifie ? '<div style="margin-top:10px"><button class="btn small" data-recheck>Vérifier à nouveau</button></div>' : '') + '</div>';
       }
-      if (a.tache) h += '<div class="box" style="font-size:13px;line-height:1.45"><b>' + esc(a.tache.titre || a.tache.sujet) + '</b>' + (a.tache.dossier ? '<br><span style="color:#a59ee0">' + esc(a.tache.dossier) + '</span>' : '') + '</div>';
+      if (aid === 'echo' && s.pret && s.pret.verifie && s.pret.studioOk && !s.pret.gemini) h += '<div class="box" style="font-size:12.5px;line-height:1.45;color:#ffd27a">Pas de clé Gemini dans le fichier .env du studio : voix anglaise seulement (Kokoro, locale).</div>';
+      if (cur) h += '<div class="box" style="font-size:13px;line-height:1.45"><b>' + esc(cur.title) + '</b><br><span style="color:#a59ee0">' + esc(STAGE[cur.stage] || '') + (cur.dossier ? ' · ' + esc(cur.dossier) : '') + '</span></div>';
       if (a.statut === 'erreur' && a.erreur) h += '<div class="box" style="border-color:#7f1d1d;font-size:13px;line-height:1.45;color:#ffb4b4">' + esc(a.erreur) + '</div>';
-      if (a.statut === 'dort' && a.repriseA) h += '<div class="box" style="font-size:13px;line-height:1.45">Limite de l’abonnement atteinte. Plume reprendra seul vers <b>' + ('0' + new Date(a.repriseA).getHours()).slice(-2) + ':' + ('0' + new Date(a.repriseA).getMinutes()).slice(-2) + '</b> si l’appli est ouverte.</div>';
+      if (a.statut === 'dort' && a.repriseA) h += '<div class="box" style="font-size:13px;line-height:1.45">Limite de l’abonnement atteinte. ' + esc(m.def.name) + ' reprendra seul vers <b>' + hm(a.repriseA) + '</b> si l’appli est ouverte.</div>';
       h += '<div class="box"><h3 class="pix">Journal</h3><div class="journal">' +
         (mine.length ? mine.map(function (l) { return '<div class="log k-' + esc(l.kind || 'info') + '"><b>' + l.t + '</b><span>' + esc(l.msg) + '</span></div>'; }).join('') : '<div style="font-size:12.5px;color:#a59ee0">Rien pour l’instant.</div>') + '</div></div>';
       h += '<div style="display:flex;flex-direction:column;gap:10px;margin-top:auto">';
-      if (a.statut === 'libre' && !block) {
+      if (aid === 'plume' && a.statut === 'libre' && !block) {
         h += '<label class="fl" for="plume-sujet">Sujet de la prochaine vidéo</label>' +
           '<textarea id="plume-sujet" class="field" data-keep="sujet" rows="3" maxlength="300" placeholder="Ex. : FNAF, était-il seul dans le costume ?"></textarea>' +
           '<button class="btn primary" data-launch>Lancer Plume</button>' +
           '<div style="font-size:12px;color:#a59ee0;line-height:1.4">Plume écrit le script et les sources dans le dépôt du studio, avec votre abonnement Claude, puis attend votre validation.</div>';
       } else if (a.statut === 'travail') {
-        h += '<button class="btn second" data-stop>Arrêter Plume</button>';
-      } else if (a.statut === 'attente') {
-        h += '<button class="btn primary" data-pshelf>Voir la validation</button>';
+        h += '<button class="btn second" data-stop="' + aid + '">Arrêter ' + esc(m.def.name) + '</button>';
       } else if (a.statut === 'erreur' || a.statut === 'interrompu' || a.statut === 'dort') {
-        h += (a.sessionId && !block ? '<button class="btn primary" data-resume>Reprendre</button>' : '') + '<button class="btn second" data-stop>Abandonner</button>';
+        h += (!block ? '<button class="btn primary" data-resume="' + aid + '">' + (claude ? 'Reprendre' : 'Relancer l’étape') + '</button>' : '') + '<button class="btn second" data-stop="' + aid + '">Abandonner</button>';
+      } else if (IDLE_TXT[aid]) {
+        h += '<div style="font-size:12.5px;color:#a59ee0;line-height:1.4">' + IDLE_TXT[aid] + '</div>';
       }
       return h + '</div>';
     }
     function realReview(p) {
-      var vv = p.valid || {}, files = vv.fichiers || [];
-      return '<div class="box" style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;gap:10px;align-items:flex-start"><span class="sq" style="margin-top:4px;background:' + p.color + '"></span><div><div style="font-weight:800;font-size:14px">' + esc(vv.titre || p.title) + '</div><div style="font-size:12px;color:#a59ee0">Validation ' + (vv.etape || 1) + ' · ' + esc(vv.dossier || '') + '</div></div></div>' +
+      var vv = p.valid || {}, files = vv.fichiers || [], k = 'remarque-' + p.rid;
+      return '<div class="box" style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;gap:10px;align-items:flex-start"><span class="sq" style="margin-top:4px;background:' + p.color + '"></span><div><div style="font-weight:800;font-size:14px">' + esc(vv.titre || p.title) + '</div><div style="font-size:12px;color:#a59ee0">' + (vv.etape === 2 ? 'Validation 2 · aperçu vidéo' : 'Validation 1 · script') + '</div></div></div>' +
         (vv.resume ? '<div class="resume">' + esc(vv.resume) + '</div>' : '') +
-        '<div style="display:flex;gap:6px;flex-wrap:wrap">' + files.map(function (f) { return '<button class="file filebtn" data-open="' + esc(vv.dossier + '/' + f) + '" title="Ouvrir">' + esc(f) + '</button>'; }).join('') + '</div>' +
-        '<label class="fl" for="plume-remarque">Remarques (obligatoires pour corriger)</label>' +
-        '<textarea id="plume-remarque" class="field" data-keep="remarque" rows="3" maxlength="2000" placeholder="Ce qu’il faut changer…"></textarea>' +
-        '<div style="display:flex;gap:8px"><button class="btn primary" style="flex:1" data-rok>Valider</button><button class="btn second" style="flex:1" data-rfix>Corriger</button></div></div>';
+        '<div style="display:flex;gap:6px;flex-wrap:wrap">' + files.map(function (f) { return '<button class="file filebtn" data-open="' + esc(p.dossier + '/' + f) + '" title="Ouvrir">' + esc(f.split('/').pop()) + '</button>'; }).join('') + '</div>' +
+        '<label class="fl" for="' + k + '">Remarques (obligatoires pour corriger)</label>' +
+        '<textarea id="' + k + '" class="field" data-keep="' + k + '" rows="3" maxlength="2000" placeholder="Ce qu’il faut changer…"></textarea>' +
+        '<div style="display:flex;gap:8px"><button class="btn primary" style="flex:1" data-rok="' + p.rid + '">Valider</button><button class="btn second" style="flex:1" data-rfix="' + p.rid + '">Corriger</button></div></div>';
+    }
+    function realList() {
+      var cur = o.prods.filter(function (p) { return p.stage !== 'review1' && p.stage !== 'review2'; });
+      if (!cur.length) return '';
+      return '<div class="box"><h3 class="pix">Productions</h3><div class="journal">' + cur.map(function (p) {
+        var done = p.stage === 'prete';
+        return '<div class="log"><span class="sq" style="margin-top:3px;background:' + (done ? '#6fdc8c' : p.color) + '"></span><span style="flex:1"><b style="color:#f4f1ff">' + esc(p.title) + '</b><br>' + esc(STAGE[p.stage] || p.stage) + (p.suspendu ? ' · suspendue' : '') +
+          (p.suspendu ? '<br><button class="linkbtn sm" data-prelance="' + p.rid + '">Relancer</button>' : '') +
+          (done ? '<br><button class="linkbtn sm" data-pfolder="' + esc(p.dossier) + '">Ouvrir le dossier</button> · <button class="linkbtn sm" data-pretire="' + p.rid + '">Retirer de la liste</button>' : '') + '</span></div>';
+      }).join('') + '</div></div>';
     }
     function paint() { }
 
     function panel() {
       var pn = q('[data-panel]'), h = '', team = o.team;
       if (!o.online) h += '<div class="box" style="border-color:#4b3f8f;font-size:13px;line-height:1.45"><b>' + esc(o.owner.name) + ' est hors ligne.</b><br>Les agents sont en pause. L’activité reprendra à sa prochaine connexion.</div>';
-      if (ui.mode === 'member' && ui.sel === 'ecrivain' && o.real && !theirs) {
-        h += realPlume();
+      if (ui.mode === 'member' && ui.sel && o.real && !theirs && REAL_ROLE[ui.sel]) {
+        h += realAgent(ui.sel);
       } else if (ui.mode === 'member' && ui.sel) {
         var m = team[ui.sel], st = o.online ? stateOf(m) : 'idle';
         var mine = o.logs.filter(function (l) { return l.who === m.def.name; }).slice(-6);
@@ -536,7 +549,7 @@ var OFFICE = (function () {
           }).join('') +
           (moving.length ? '<div style="font-size:12.5px;color:#a59ee0">Navette va chercher : ' + moving.map(function (p) { return esc(p.title); }).join(', ') + '</div>' : '') +
           (list.length ? '' : '<div style="font-size:13px;color:#d6d1f5;line-height:1.45">Les scripts et aperçus à valider apparaîtront ici.</div>') +
-          (o.real ? o.prods.filter(function (p) { return p.stage === 'valide'; }).map(function (p) { return '<div class="log"><span class="sq" style="margin-top:3px;background:#6fdc8c"></span><span><b style="color:#f4f1ff">' + esc(p.title) + '</b><br>' + STAGE.valide + '</span></div>'; }).join('') : '');
+          (o.real && !theirs ? realList() : '');
       } else {
         var w = o.reviews().length;
         h += '<div><div style="font-size:12px;font-weight:800;color:#a59ee0">' + (theirs ? 'Bureau de ' + esc(o.owner.name) : 'Mon bureau') + ' · ' + (o.online ? 'en ligne' : 'hors ligne') + '</div><h2 class="pix">Agents</h2></div>' +
@@ -575,16 +588,20 @@ var OFFICE = (function () {
           act(AP.proposer('plume', sujet, o.owner.name), function () { clear('sujet'); hooks.toast('Sujet transmis à Plume'); });
         });
         if (qq('[data-keep="sujet"]')) qq('[data-keep="sujet"]').addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) qq('[data-launch]').click(); });
-        if (qq('[data-stop]')) qq('[data-stop]').addEventListener('click', function () { act(AP.arreter('plume')); });
-        if (qq('[data-resume]')) qq('[data-resume]').addEventListener('click', function () { act(AP.reprendre('plume')); });
+        each('[data-stop]', function (b) { b.addEventListener('click', function () { act(AP.arreter(b.getAttribute('data-stop'))); }); });
+        each('[data-resume]', function (b) { b.addEventListener('click', function () { act(AP.reprendre(b.getAttribute('data-resume'))); }); });
         if (qq('[data-studio]')) qq('[data-studio]').addEventListener('click', function () { act(AP.choisirStudio()); });
         if (qq('[data-recheck]')) qq('[data-recheck]').addEventListener('click', function () { act(AP.verifier()); });
-        if (qq('[data-rok]')) qq('[data-rok]').addEventListener('click', function () { act(AP.valider('plume', 'ok', val('remarque')), function () { clear('remarque'); hooks.toast('Script validé'); }); });
-        if (qq('[data-rfix]')) qq('[data-rfix]').addEventListener('click', function () {
-          if (!val('remarque')) { hooks.toast('Écrivez d’abord ce qu’il faut corriger'); var e = pn.querySelector('[data-keep="remarque"]'); if (e) e.focus(); return; }
-          act(AP.valider('plume', 'corriger', val('remarque')), function () { clear('remarque'); hooks.toast('Corrections transmises à Plume'); });
-        });
+        each('[data-rok]', function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-rok'); act(AP.valider(id, 'ok', val('remarque-' + id)), function () { clear('remarque-' + id); hooks.toast('Validé'); }); }); });
+        each('[data-rfix]', function (b) { b.addEventListener('click', function () {
+          var id = b.getAttribute('data-rfix');
+          if (!val('remarque-' + id)) { hooks.toast('Écrivez d’abord ce qu’il faut corriger'); var e = pn.querySelector('[data-keep="remarque-' + id + '"]'); if (e) e.focus(); return; }
+          act(AP.valider(id, 'corriger', val('remarque-' + id)), function () { clear('remarque-' + id); hooks.toast('Corrections transmises à Plume'); });
+        }); });
         each('[data-open]', function (b) { b.addEventListener('click', function () { act(AP.ouvrir(b.getAttribute('data-open'))); }); });
+        each('[data-pfolder]', function (b) { b.addEventListener('click', function () { act(AP.ouvrir(b.getAttribute('data-pfolder'))); }); });
+        each('[data-prelance]', function (b) { b.addEventListener('click', function () { act(AP.relancer(b.getAttribute('data-prelance'))); }); });
+        each('[data-pretire]', function (b) { b.addEventListener('click', function () { act(AP.retirer(b.getAttribute('data-pretire'))); }); });
       }
       each('[data-todo]', function (b) { b.addEventListener('click', function () { hooks.toast('« ' + b.getAttribute('data-todo') + ' » : bientôt disponible'); }); });
     }
@@ -592,7 +609,7 @@ var OFFICE = (function () {
     return {
       draw: function (t) {
         v.draw(t);
-        if (seenOnline !== o.online) { seenOnline = o.online; q('[data-sub]').textContent = (theirs ? 'Lecture seule · ' : '') + (o.online ? (o.real && !theirs ? 'En ligne · Plume relié à Claude Code' : 'En ligne · 5 agents') : 'Hors ligne'); o.dirty = true; }
+        if (seenOnline !== o.online) { seenOnline = o.online; q('[data-sub]').textContent = (theirs ? 'Lecture seule · ' : '') + (o.online ? (o.real && !theirs ? 'En ligne · agents réels' : 'En ligne · 5 agents') : 'Hors ligne'); o.dirty = true; }
         if (o.dirty && t - lastPanel > 0.25) { o.dirty = false; lastPanel = t; panel(); }
       },
       paint: paint
