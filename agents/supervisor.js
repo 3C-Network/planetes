@@ -114,22 +114,24 @@ const ROLES = {
     outils: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'WebSearch', 'WebFetch', 'Skill'],
     // Elle va sur internet : aucune commande en direct (ni yt-dlp, ni curl), seulement les commandes encadrées du studio.
     autorises: ['Read', 'Glob', 'Grep', 'Skill', 'WebSearch', 'WebFetch', 'Edit(productions/**)',
-      'Bash(' + NPM + 'chercher:*)', 'Bash(' + NPM + 'telecharger:*)', 'Bash(' + NPM + 'image:*)', 'Bash(' + NPM + 'planche:*)', 'Bash(' + NPM + 'extrait:*)'],
+      'Bash(' + NPM + 'chercher:*)', 'Bash(' + NPM + 'telecharger:*)', 'Bash(' + NPM + 'image:*)', 'Bash(' + NPM + 'son:*)', 'Bash(' + NPM + 'planche:*)', 'Bash(' + NPM + 'extrait:*)'],
     interdits: ['Edit(studio/**)'],
     consigne: (owner) => communes('Bobine', 'la documentaliste', owner).concat([
       "- Ta part : le skill « medias » (s'il n'est pas disponible, lis .claude/skills/medias/SKILL.md et suis-le) : plan médias scène par scène dans medias.md, recherche sur internet, téléchargement, tri sur planches, découpe, crédits et bilan.",
       '- Lis d’abord CHARTE.md (sections 2 et 3), script.md et sources.md. La durée de chaque scène est dans audio/voix.en.meta.json.',
       '- Lance les commandes depuis la racine du studio, sous cette forme exacte, sans `cd` :',
-      '  `' + NPM + 'chercher -- "<requête>"` (avec --commons pour les images de Wikimedia Commons), `' + NPM + 'telecharger -- <dossier> <id> --debut=mm:ss --fin=mm:ss` (ou --basse pour repérer),',
-      '  `' + NPM + 'image -- <url> <dossier>/medias/images/<nom>`, `' + NPM + 'planche -- <vidéo> --pas=2`, `' + NPM + 'extrait -- <source> <début> <durée> <sortie>`.',
+      '  `' + NPM + 'chercher -- "<requête>"` (avec --commons pour les images de Wikimedia Commons, --sons pour les sons officiels du jeu sur son wiki), `' + NPM + 'image -- <url> <dossier>/medias/images/<nom>`,',
+      '  `' + NPM + 'son -- <url du fichier audio | id YouTube> <dossier>/medias/sons/<nom>.wav [--debut=mm:ss --fin=mm:ss]`,',
+      '  `' + NPM + 'telecharger -- <dossier> <id> --debut=mm:ss --fin=mm:ss` (ou --basse pour repérer), `' + NPM + 'planche -- <vidéo> --pas=2`, `' + NPM + 'extrait -- <source> <début> <durée> <sortie>`.',
       '  Toute autre commande sera refusée : ni yt-dlp, ni curl, ni PowerShell en direct, donc pas de capture maison. Si un plan n’existe que dans un jeu de ' + (owner || 'ton utilisateur') + ', note-le dans le bilan.',
       '- Une commande complète par appel, chemins écrits en entier : pas de variable, de boucle ni de `;` (refusés d’office).',
-      '- Images d’abord : une capture officielle, une page du wiki du jeu ou une photo (`image -- <url de la page ou de l’image> …`) suffit pour tout ce qui ne bouge pas. Les extraits vidéo sont réservés aux 3 ou 4 moments où le mouvement porte la phrase.',
-      '- Budget : 5 vidéos sources au plus, une planche d’ensemble par vidéo et un seul zoom pour fixer une coupe. Arrête-toi dès que plus de la moitié de la durée est couverte : le reste passe en 3D ou en graphisme.',
+      '- Beaucoup d’images : c’est le média par défaut (rendu du wiki, capture officielle, photo ; `image -- <url de la page ou de l’image> …`), une toutes les 2 à 4 s, soit 10 à 20 pour une minute.',
+      '- Les vrais sons du jeu : dès que la narration parle d’une créature, d’un objet qui fait du bruit ou d’une action, trouve son son réel (`chercher -- "<nom>" --sons`, puis `son`), 5 à 10 par vidéo. Note dans medias.md le moment où le jouer (scène et mot de la narration).',
+      '- Les vidéos sont en option : 0 à 3 extraits, seulement si le mouvement est indispensable et qu’aucune image animée ne suffit. 3 vidéos sources au plus, une planche d’ensemble par vidéo et un seul zoom.',
       '- Regarde chaque planche (outil Read) avant de découper : jamais un extrait « à peu près ».',
       '- Écris uniquement dans le dossier de la production (medias.md, medias/, sources_video/). Ne touche ni au code ni au montage : c’est le travail de Raccord.',
       '- Un média introuvable ne te bloque pas : la scène passe en 3D ou en graphisme, et tu le notes dans le bilan.',
-      '- Quand medias.md est complet (plan, crédits, bilan) : appelle livrer (medias.md et les fichiers de medias/ ; dans note, la part de la durée couverte par des médias réels et ce qui manque), puis termine ton tour par deux phrases.'
+      '- Quand medias.md est complet (plan, crédits, bilan) : appelle livrer (medias.md et les fichiers de medias/ ; dans note, le nombre d’images et de sons, la part de la durée couverte par des médias réels et ce qui manque), puis termine ton tour par deux phrases.'
     ]).join('\n'),
     brief: (t) => 'Écho a livré la voix et l’alignement de « ' + (t.titre || t.sujet) + ' », dossier ' + t.dossier +
       '.\nTrouve les médias réels de chaque scène en suivant le skill medias, jusqu’à l’appel à livrer.'
@@ -150,6 +152,7 @@ const ROLES = {
       '- Un rendu dure plusieurs minutes : lance-le au premier plan avec un long délai (timeout de 1800000 ms), jamais en arrière-plan.',
       '- Lance `verifier` avant chaque rendu et regarde les images de contrôle (outil Read) avant les aperçus.',
       '- Les médias réels sont trouvés par Bobine : suis le plan et les crédits de medias.md. Ne cherche et ne télécharge rien toi-même ; s’il manque un média, la scène passe en 3D ou en graphisme, et tu le dis dans le résumé de validation.',
+      '- Fais entendre les vrais sons du jeu de medias/sons/ aux moments notés dans medias.md (`<Audio>` de Remotion, calé sur le mot de la narration). Les bruitages de assets/sfx/ ne viennent qu’en complément. Anime chaque image (zoom lent, glissement) pour qu’elle vive autant qu’un extrait.',
       '- Rends l’aperçu EN et FR (--echelle=0.5), puis appelle livrer (les aperçus ; dans note, l’Id de la composition) et termine ton tour : Loupe, le relecteur, regarde la vidéo avant l’humain. Ne lance pas de relecteur toi-même.',
       '- Quand tu reçois la relecture de Loupe : suis l’étape 3 du skill relecture (corrige les points bloquants et à corriger), rends un nouvel aperçu, puis appelle demander_validation (etape 2, dossier, titre, résumé avec les chemins des aperçus, ce que la relecture a trouvé, ce qui est corrigé et ce qui reste), et termine ton tour.',
       "- Quand l'humain valide : rendu final (--echelle=1) en EN et en FR, appelle livrer avec les fichiers MP4, puis termine. Le kit de publication revient à Buzz.",
@@ -267,25 +270,49 @@ function relatif(p) {
 function trouverClaude() {
   // Développement : PLANETES_CLAUDE désigne un faux claude (dev/faux-claude.js) pour tester sans abonnement.
   if (process.env.PLANETES_CLAUDE) return Promise.resolve(process.env.PLANETES_CLAUDE);
-  const local = path.join(os.homedir(), '.local', 'bin', process.platform === 'win32' ? 'claude.exe' : 'claude');
+  const win = process.platform === 'win32';
+  const local = path.join(os.homedir(), '.local', 'bin', win ? 'claude.exe' : 'claude');
   if (fs.existsSync(local)) return Promise.resolve(local);
   return new Promise((ok) => {
-    execFile(process.platform === 'win32' ? 'where.exe' : 'which', ['claude'], { windowsHide: true }, (err, out) => {
-      if (err) return ok(null);
-      const l = String(out).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-      ok(l.find((s) => /\.exe$/i.test(s)) || l[0] || null);
+    execFile(win ? 'where.exe' : 'which', ['claude'], { windowsHide: true }, (err, out) => {
+      let l = err ? [] : String(out).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (!win) return ok(l[0] || null);
+      // Installation par npm : « where » donne d'abord un script sans extension (pour bash), que Windows ne sait pas lancer.
+      // On garde les .exe et les lanceurs .cmd, et on regarde aussi le dossier npm, parfois absent du PATH.
+      if (process.env.APPDATA) l.push(path.join(process.env.APPDATA, 'npm', 'claude.cmd'));
+      l = l.filter((s) => /\.(exe|cmd)$/i.test(s) && fs.existsSync(s));
+      const exe = l.find((s) => /\.exe$/i.test(s));
+      if (exe) return ok(exe);
+      for (const c of l) { const cible = cibleLanceur(c); if (cible) return ok(cible); }
+      ok(null);
     });
   });
 }
-// Un faux claude écrit en JavaScript se lance avec le Node d'Electron.
+// Un lanceur npm (claude.cmd) ne se lance qu'à travers le shell, qui découpe les consignes et le JSON passés en arguments.
+// On lit donc le lanceur pour exécuter directement sa cible : claude.exe, ou cli.js avec le Node d'Electron.
+function cibleLanceur(cmd) {
+  try {
+    const txt = fs.readFileSync(cmd, 'utf8');
+    const re = /"%~?dp0%?\\?([^"%]+\.(?:exe|js|mjs|cjs))"/gi;
+    let m;
+    while ((m = re.exec(txt))) {
+      if (/(^|\\)node\.exe$/i.test(m[1])) continue;
+      const cible = path.join(path.dirname(cmd), m[1]);
+      if (fs.existsSync(cible)) return cible;
+    }
+  } catch (e) { /* lanceur illisible */ }
+  return null;
+}
+// Un claude écrit en JavaScript (installation npm, ou faux claude de développement) se lance avec le Node d'Electron.
 function commande(args) {
-  if (/\.js$/i.test(claudeExe)) return { exe: process.execPath, args: [claudeExe].concat(args), env: { ELECTRON_RUN_AS_NODE: '1' } };
+  if (/\.[mc]?js$/i.test(claudeExe)) return { exe: process.execPath, args: [claudeExe].concat(args), env: { ELECTRON_RUN_AS_NODE: '1' } };
   return { exe: claudeExe, args, env: {} };
 }
 function lancerSimple(args) {
   const c = commande(args);
   return new Promise((ok) => {
-    execFile(c.exe, c.args, { windowsHide: true, timeout: 20000, shell: /\.cmd$/i.test(claudeExe), env: Object.assign({}, process.env, c.env) }, (err, out) => ok({ err, out: String(out || '') }));
+    execFile(c.exe, c.args, { windowsHide: true, timeout: 30000, env: Object.assign({}, process.env, c.env) },
+      (err, out, errOut) => ok({ err, out: String(out || ''), errOut: String(errOut || '') }));
   });
 }
 async function verifier() {
@@ -296,10 +323,17 @@ async function verifier() {
     pret.version = ((await lancerSimple(['--version'])).out.match(/[\d.]+/) || [''])[0];
     const r = await lancerSimple(['auth', 'status']);
     try {
-      const s = JSON.parse(r.out);
+      // Des avertissements peuvent précéder le JSON : on ne garde que l'objet.
+      const s = JSON.parse(r.out.slice(r.out.indexOf('{'), r.out.lastIndexOf('}') + 1));
       pret.connecte = !!s.loggedIn;
       pret.offre = s.subscriptionType || (s.authMethod === 'claude.ai' ? 'abonnement' : '');
-    } catch (e) { pret.erreur = 'État de connexion de Claude Code illisible.'; }
+    } catch (e) {
+      const texte = (r.out + '\n' + r.errOut).trim();
+      const detail = (texte.split(/\r?\n/).find((l) => l.trim()) || (r.err && r.err.message) || '').trim().slice(0, 160);
+      if (r.err && r.err.killed) pret.erreur = 'Claude Code met trop de temps à répondre : cliquez sur « Vérifier à nouveau ».';
+      else if (/unknown command|unknown option|too many arguments|commande inconnue/i.test(texte)) pret.erreur = 'Votre version de Claude Code (' + (pret.version || '?') + ') est trop ancienne : ouvrez un terminal, tapez « claude update », puis cliquez sur « Vérifier à nouveau ».';
+      else pret.erreur = 'Claude Code ne répond pas comme prévu' + (detail ? ' : « ' + detail + ' »' : '.') + ' (' + claudeExe + ')';
+    }
   }
   const d = reglages.studioDir;
   pret.studioOk = !!d && fs.existsSync(path.join(d, 'AGENTS.md')) && fs.existsSync(path.join(d, '.claude', 'skills', 'script', 'SKILL.md'));
@@ -331,7 +365,7 @@ function demarrerProcessus(id) {
   // Les rendus et l'alignement durent plusieurs minutes : on relève le délai maximal des commandes.
   const c = commande(arguments_(id, a.sessionId));
   const env = Object.assign({}, process.env, { BASH_DEFAULT_TIMEOUT_MS: '1800000', BASH_MAX_TIMEOUT_MS: '3600000' }, c.env);
-  const p = spawn(c.exe, c.args, { cwd: reglages.studioDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], shell: /\.cmd$/i.test(claudeExe) });
+  const p = spawn(c.exe, c.args, { cwd: reglages.studioDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   const etat = { p, tampon: '', stderr: '', fini: false };
   procs[id] = etat;
   p.stdout.setEncoding('utf8');
@@ -535,9 +569,10 @@ function commandeEnClair(cmd) {
   if (npm === 'rendu') return (/--echelle=1(\s|$)/.test(cmd) ? 'Rend la vidéo finale' : 'Rend un aperçu de la vidéo') + L + ' · quelques minutes';
   if (npm === 'verifier') return 'Vérifie que le montage compile';
   if (npm === 'planche') return /sources_video|medias\//.test(cmd) ? 'Regarde une vidéo source en planche d’images' : 'Assemble des planches d’images pour relire la vidéo';
-  if (npm === 'chercher') { const r = (cmd.match(/chercher -- "([^"]+)"/) || [])[1]; return (/--commons/.test(cmd) ? 'Cherche des images' : 'Cherche des vidéos') + (r ? ' : « ' + r.slice(0, 70) + ' »' : ''); }
+  if (npm === 'chercher') { const r = (cmd.match(/chercher -- "([^"]+)"/) || [])[1]; return (/--commons/.test(cmd) ? 'Cherche des images' : /--sons/.test(cmd) ? 'Cherche les sons du jeu' : 'Cherche des vidéos') + (r ? ' : « ' + r.slice(0, 70) + ' »' : ''); }
   if (npm === 'telecharger') return /--basse/.test(cmd) ? 'Télécharge une vidéo en basse définition pour la trier' : 'Télécharge un passage vidéo';
   if (npm === 'image') return 'Télécharge une image';
+  if (npm === 'son') return 'Récupère un vrai son du jeu';
   if (npm === 'extrait') return /--image/.test(cmd) ? 'Tire une image fixe d’une vidéo' : 'Découpe un extrait vidéo';
   if (npm === 'musique8bit') return 'Compose la musique';
   if (npm === 'bruitages') return 'Prépare les bruitages';

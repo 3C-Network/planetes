@@ -20,6 +20,7 @@ var AGENTS = (function () {
       s = s || snap;
       if (!s || !s.pret || !s.pret.verifie) return 'Vérification de Claude Code…';
       if (!s.pret.installe) return 'Claude Code n’est pas installé sur ce PC.';
+      if (!s.pret.connecte && s.pret.erreur) return s.pret.erreur;
       if (!s.pret.connecte) return 'Claude Code n’est pas connecté. Ouvrez un terminal, tapez « claude » et connectez-vous avec votre compte.';
       if (!s.pret.studioOk) return 'Le dossier du studio (agents-video-studio) est introuvable.';
       return '';
