@@ -9,7 +9,7 @@ var AGENTS = (function () {
     api.etat().then(set).then(function () { return api.verifier(); }).then(set);
   }
   // Libellés des états envoyés par le superviseur.
-  var LABEL = { libre: 'Disponible', travail: 'Au travail', attente: 'Attend votre validation', dort: 'En pause · limite atteinte', erreur: 'En erreur', bloque: 'Attend votre aide', interrompu: 'Interrompu' };
+  var LABEL = { libre: 'Disponible', travail: 'Au travail', attente: 'Attend votre validation', dort: 'En pause · limite atteinte', erreur: 'En erreur', bloque: 'Attend votre aide', interrompu: 'En pause', pause: 'En pause' };
   return {
     available: function () { return !!api; },
     snap: function () { return snap; },

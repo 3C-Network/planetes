@@ -11,10 +11,11 @@ contextBridge.exposeInMainWorld('planetesApp', {
 contextBridge.exposeInMainWorld('planetesAgents', {
   etat: () => ipcRenderer.invoke('agents-etat'),
   verifier: () => ipcRenderer.invoke('agents-verifier'),
-  proposer: (agent, sujet, owner) => ipcRenderer.invoke('agents-proposer', String(agent), String(sujet), String(owner || '')),
+  production: (on) => ipcRenderer.invoke('agents-production', !!on),
+  idee: (sujet, owner) => ipcRenderer.invoke('agents-idee', String(sujet || ''), String(owner || '')),
+  retirerIdee: (id) => ipcRenderer.invoke('agents-retirer-idee', String(id)),
   valider: (agent, decision, remarque) => ipcRenderer.invoke('agents-valider', String(agent), decision === 'ok' ? 'ok' : 'corriger', String(remarque || '')),
   repondre: (agent, texte) => ipcRenderer.invoke('agents-repondre', String(agent), String(texte || '')),
-  lancer: (agent) => ipcRenderer.invoke('agents-lancer', String(agent)),
   arreter: (agent) => ipcRenderer.invoke('agents-arreter', String(agent)),
   reprendre: (agent) => ipcRenderer.invoke('agents-reprendre', String(agent)),
   ouvrir: (chemin) => ipcRenderer.invoke('agents-ouvrir', String(chemin)),

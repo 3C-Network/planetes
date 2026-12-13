@@ -29,6 +29,9 @@ function createWindow() {
   win.webContents.on('console-message', (e) => {
     if (e.level === 'warning' || e.level === 'error') console.log('[page ' + e.level + '] ' + e.message);
   });
+  // Aucune notification Windows : tout se suit dans l'appli.
+  win.webContents.session.setPermissionRequestHandler((_wc, permission, rappel) => rappel(permission !== 'notifications'));
+  win.webContents.session.setPermissionCheckHandler((_wc, permission) => permission !== 'notifications');
   superviseur.init(win);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
 }

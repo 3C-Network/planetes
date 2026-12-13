@@ -1,7 +1,8 @@
 // Planètes : connexion au QG partagé et présence en direct (Supabase Auth + Realtime Presence).
 // Chacun se connecte avec son e-mail et son mot de passe. Seuls les e-mails listés dans la table
 // `members` ont accès au salon `qg-shorts`, où chaque appli ouverte signale sa présence.
-// Rien d'autre ne circule à cette étape : ni comptes Claude, ni tokens, ni vidéos.
+// La présence porte le nom, la couleur choisie et l'état « absent » (src/profil.js), rien d'autre :
+// ni comptes Claude, ni tokens, ni vidéos.
 var NET = (function () {
   var TOPIC = 'qg-shorts';
   var cfg = window.PLANETES_CONFIG || {};
@@ -9,11 +10,13 @@ var NET = (function () {
   var client = null, session = null, members = [], me = null, channel = null;
   var failTimer = null;
   var present = {}, state = configured ? 'starting' : 'demo', error = '', pendingEmail = '', listeners = [];
+  var profile = (window.PROFIL && PROFIL.get()) || { color: '', afk: false }, since = new Date().toISOString();
 
   function snapshot() {
     return {
       state: state, configured: configured, error: error, email: session && session.user ? session.user.email : pendingEmail,
-      me: me, members: members.slice(), present: Object.keys(present).map(Number)
+      me: me, members: members.slice(), present: Object.keys(present).map(Number),
+      profiles: Object.keys(present).reduce(function (r, k) { r[k] = { color: present[k].color || '', afk: !!present[k].afk }; return r; }, {})
     };
   }
   function emit() { var s = snapshot(); listeners.forEach(function (f) { try { f(s); } catch (e) { console.error(e); } }); }
@@ -86,7 +89,7 @@ var NET = (function () {
     channel.subscribe(async function (status, err) {
       if (status === 'SUBSCRIBED') {
         clearTimeout(failTimer); failTimer = null;
-        await channel.track({ seat: me.seat, name: me.name, since: new Date().toISOString() });
+        await channel.track(payload());
         state = 'live'; error = ''; emit();
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
         // Un refus juste après la connexion est souvent passager : le client réessaie tout seul.
@@ -103,6 +106,14 @@ var NET = (function () {
     });
   }
 
+  // Ma couleur et mon statut « absent » partent avec ma présence : les collègues les reçoivent tout de suite.
+  function payload() { return { seat: me.seat, name: me.name, since: since, color: profile.color || '', afk: !!profile.afk }; }
+  function setProfile(p) {
+    profile = { color: p.color || '', afk: !!p.afk };
+    if (channel && me && state === 'live') Promise.resolve(channel.track(payload())).catch(function (e) { console.warn('[QG] profil : ' + (e.message || e)); });
+    emit();
+  }
+
   async function signOut() {
     clearTimeout(failTimer); failTimer = null;
     try { if (channel) { await channel.untrack(); await client.removeChannel(channel); } } catch (e) { console.error(e); }
@@ -112,7 +123,7 @@ var NET = (function () {
   }
 
   return {
-    start: start, signIn: signIn, signUp: signUp, mode: mode, signOut: signOut,
+    start: start, signIn: signIn, signUp: signUp, mode: mode, signOut: signOut, setProfile: setProfile,
     snapshot: snapshot,
     on: function (f) { listeners.push(f); f(snapshot()); }
   };

@@ -1,7 +1,9 @@
-# Planètes — prototype visuel
+# Planètes
 
-Appli de bureau, uniquement l'interface, avec des équipes d'agents simulées.
-Aucune session Claude Code n'est lancée ni lue pour l'instant.
+Appli de bureau de l'équipe pour piloter les agents Claude Code du studio de shorts.
+Chaque membre a son usine sur la planète Shorts ; dedans, six agents (Plume, Écho, Bobine, Raccord, Loupe, Buzz)
+écrivent, enregistrent, trouvent les médias, montent, relisent et préparent la publication des vidéos, et deux bibliothécaires
+transportent les dossiers entre eux.
 
 ## Lancer
 
@@ -22,8 +24,8 @@ la télécharge en arrière-plan et affiche « Nouvelle version prête · Redém
 **Publier une nouvelle version** (depuis ce dossier, une fois les changements commités) :
 
 ```
-npm run release          # petite mise à jour : 0.2.0 → 0.2.1
-npm run release:minor    # nouveauté plus importante : 0.2.1 → 0.3.0
+npm run release          # petite mise à jour : 1.0.0 → 1.0.1
+npm run release:minor    # nouveauté plus importante : 1.0.1 → 1.1.0
 ```
 
 La commande crée le numéro de version et l'envoie sur GitHub ; la tâche « Publier une version »
@@ -33,73 +35,94 @@ Suivi : onglet **Actions** du dépôt.
 Fabriquer l'installateur en local (test) : `npm run dist` → dossier `dist/`. Le chemin du dossier doit faire moins
 de 200 caractères environ, sinon l'outil d'installation échoue.
 
-## Le QG coop (planète Shorts)
+## L'accueil
 
-Un grand plateau de coworking, plus grand que l'écran : on glisse pour se déplacer, on zoome à la molette,
-« Vue d'ensemble » recadre tout, et un clic sur un nom (carte « L'équipe ») amène à son bureau.
+Les planètes flottent autour du soleil. Shorts est ouverte, les autres arrivent plus tard.
+Le numéro de version est en bas à gauche.
 
-- **Trois bureaux** identiques le long du mur du fond, séparés par des cloisons vitrées :
-  le tien, puis ceux de Membre 2 et Membre 3. Chacun porte la couleur de son propriétaire.
-- **Allumé / éteint** : un bureau est allumé quand son propriétaire est connecté.
-  Éteint, il passe en couleurs de nuit, ses agents dorment et tout est figé ; à la connexion, tout reprend.
-- **Hall commun** devant les bureaux : salon, bar, coffre vidéo et Drive de l'équipe.
-  Chaque vidéo finie glisse dans le tube de son bureau, file dans un tuyau au sol jusqu'au coffre,
+**Profil** (en haut à droite) : la couleur de son usine (les couleurs déjà prises par un collègue sont grisées)
+et l'interrupteur **Absent**. Absent, l'usine reste allumée mais ses fenêtres passent à l'orange, et l'équipe le voit.
+
+## La planète Shorts
+
+Un campus plus grand que l'écran : on glisse pour se déplacer, on zoome à la molette,
+« Vue d'ensemble » recadre tout. L'appli occupe toute la fenêtre, plein écran compris.
+
+- **Trois petites usines fermées**, une par membre, à sa couleur. On ne voit rien de l'intérieur :
+  fenêtres allumées quand le propriétaire est connecté, orange s'il est absent, éteintes hors ligne.
+  La cheminée fume quand des agents travaillent.
+- **Espaces communs** : terrasse-salon, jardin et bassin, kiosque café, coffre vidéo et Drive de l'équipe.
+  Chaque vidéo finie file dans le tuyau enterré de son usine (un filet lumineux à sa couleur) jusqu'au coffre,
   puis monte dans le Drive.
-- **Bureaux des collègues** : on peut y entrer pour regarder, en lecture seule ; la validation leur reste réservée.
+- **Le parc**, à droite : kiosque à musique, fontaine, bancs, pigeons, pique-nique ; des canards sur le bassin du jardin.
+- **Usines des collègues** : on peut y entrer pour regarder, en lecture seule.
 
-Les boutons Connecter / Déconnecter simulent la présence des collègues.
+## Une usine
 
-## Connexion de l'équipe (étape 1)
+Deux étages, reliés par un ascenseur vitré (boutons Étage / Rez-de-chaussée / Tout) :
 
-Sans configuration, l'appli tourne en **mode démo** : la présence est simulée avec les boutons Connecter / Déconnecter.
+- **Étage, la production** : studios Écriture (Plume), Son (Écho), Relecture (Loupe),
+  Montage (Raccord, avec Bobine à son bureau de recherche) et Publication (Buzz).
+- **Rez-de-chaussée, l'accueil et la logistique** : bibliothèque et étagère des validations, cafétéria,
+  salle de réunion (tableau des idées), expédition vers le coffre.
 
-Une fois `src/config.js` rempli (voir [SUPABASE.md](SUPABASE.md)), l'appli passe en **QG partagé** :
+| Qui | Rôle |
+| --- | --- |
+| Plume | Écrit le script et les sources, puis demande la validation 1 |
+| Écho | Narration, voix EN et FR, sous-titres calés sur la voix |
+| Bobine | Documentaliste : trouve sur internet les extraits vidéo et les images de chaque scène (skill medias), les découpe et note les crédits dans `medias.md` |
+| Raccord | Montage et aperçus ; après la relecture, corrections, validation 2, rendu final |
+| Loupe | Relecteur : regarde les aperçus avant vous, d'après la charte du studio, et écrit un rapport pour Raccord |
+| Buzz | Kit de publication |
+| Navette, Relais | Bibliothécaires : transportent les dossiers avec leur chariot |
+
+**Démarrer / Arrêter** (en bas, au centre) : on note plusieurs idées de vidéos (bouton **Idées**), puis on démarre.
+Plume prend les idées une à une ; chaque dossier passe ensuite d'agent en agent.
+**Arrêter** met chacun en pause là où il en est ; **Démarrer** les fait reprendre. Fermer l'appli revient à arrêter :
+à la réouverture, la production attend le signal. Une validation ou une réponse donnée pendant l'arrêt part au démarrage.
+
+**Panneau de droite** : le tableau de bord (ce qui vous attend, les productions et leur étape sur 10,
+ce que fait chaque agent en une phrase), puis, en cliquant sur un agent, son fil de discussion.
+Le fil défile à l'intérieur du panneau ; les actions techniques sont regroupées et repliées.
+
+Les agents sont de vraies sessions Claude Code, sur l'abonnement de la personne devant le PC (`claude` doit être
+installé et connecté). Aucune notification Windows : tout se suit dans l'appli.
+
+## Connexion de l'équipe
+
+Sans configuration, l'appli tourne en **mode démo**. Une fois `src/config.js` rempli (voir [SUPABASE.md](SUPABASE.md)) :
 
 - chacun se connecte avec son e-mail et son mot de passe (compte créé une fois dans l'appli) ;
-- la connexion est retenue d'une ouverture à l'autre ;
-- seuls les e-mails de la table `members` entrent ; les autres voient « Accès refusé » ;
-- un bureau s'allume quand son propriétaire a l'appli ouverte, et s'éteint quelques secondes après sa fermeture ;
-- les noms des bureaux viennent de la table `members`.
+- seuls les e-mails de la table `members` entrent ;
+- la présence partage le nom, la couleur et l'état absent ; rien d'autre ne circule (ni compte Claude, ni vidéo).
 
-Seule la présence est partagée. Les agents des collègues restent simulés jusqu'à l'étape 2.
+## Développement
 
-Pour tester sans projet Supabase : ouvre `dev/qg-fake.html` dans deux onglets. Crée les comptes `pierre@demo.test`, `membre2@demo.test` ou `membre3@demo.test` avec « Première fois ? Créer mon compte ».
-
-## Un bureau
-
-5 agents à rôles font tourner la chaîne :
-
-| Agent | Rôle | Sur lui | Son poste |
-| --- | --- | --- | --- |
-| Plume | Écrivain | Béret, écharpe, plume | Pupitre sous le tableau des sujets |
-| Écho | Ingé son | Casque, enregistreur, perche | Console et enceintes |
-| Raccord | Monteur | Casquette à l'envers, clap | PC à deux écrans (timeline, aperçu) |
-| Buzz | Publieur | Casquette verte, cravate, téléphone | PC de publication |
-| Navette | Bibliothécaire | Nœud papillon, lunettes, chariot | Étagère des reviews |
-
-Trajet d'une production : idée → Plume écrit → Navette pose le script sur l'étagère → validation →
-Écho → Raccord → l'aperçu revient sur l'étagère → validation → Buzz prépare le kit →
-Navette glisse la vidéo dans le tube du coffre.
-
-Dans ton bureau : clic sur l'étagère pour valider ou corriger, clic sur un agent pour son journal,
-« + Nouveau sujet » pour une idée. Le premier montage tombe volontairement en erreur (bouton « Relancer »).
-Échap revient au QG, puis à l'accueil.
+| Commande | Rôle |
+| --- | --- |
+| `npm test` | Teste le superviseur (file d'idées, Démarrer / Arrêter, reprise) avec un faux `claude`, sans abonnement |
+| `npx electron dev/capture.js <scenario.json>` | Captures d'écran d'un scénario (voir l'en-tête du fichier) ; `"agents": true` branche le vrai superviseur sur le faux `claude` |
+| ouvrir `dev/demo.html` | Démo sans Supabase |
+| ouvrir `dev/qg-fake.html` | Présence à plusieurs onglets avec un faux Supabase (`pierre@demo.test`, `membre2@demo.test`, `membre3@demo.test`) |
 
 ## Fichiers
 
 | Fichier | Rôle |
 | --- | --- |
-| `main.js` | Fenêtre Electron |
-| `src/vox.js` | Moteur de cubes isométriques (CSS) |
-| `src/team.js` | Les 5 personnages et la pièce, à n'importe quelle échelle |
-| `src/office.js` | Simulation d'un bureau, son dessin, sa vue détaillée |
-| `src/qg.js` | QG coop : plateau navigable, 3 bureaux, hall, coffre vidéo, Drive |
-| `preload.js` | Pont minimal page ↔ programme : version et mises à jour |
-| `.github/workflows/release.yml` | Publication automatique d'une version sur GitHub |
+| `main.js` | Fenêtre Electron, mises à jour, notifications refusées |
+| `preload.js` | Pont minimal page ↔ programme : version, mises à jour, agents |
+| `agents/supervisor.js` | Lance et pilote les sessions Claude Code, production, file d'idées |
+| `mcp/planetes-mcp.js` | Outils des agents : journal, demander_validation, signaler_blocage, livrer |
+| `src/vox.js` | Moteur de cubes isométriques (CSS), tri de profondeur |
+| `src/camera.js` | Déplacement et zoom des grands plans |
+| `src/team.js` | Personnages, usine sur deux étages, extérieur de l'usine |
+| `src/office.js` | Simulation d'une usine, son dessin, son panneau |
+| `src/agents.js` | Lien page ↔ superviseur |
+| `src/profil.js` | Couleur et état absent |
+| `src/qg.js` | Campus de la planète Shorts |
+| `src/net.js` | Connexion par e-mail et mot de passe, présence en direct |
+| `src/scenes.js`, `src/app.js` | Accueil (planètes autour du soleil) et navigation |
 | `src/config.js` | Adresse du projet Supabase et clé publique (vides = mode démo) |
-| `src/net.js` | Connexion par e-mail + mot de passe et présence en direct |
 | `supabase/setup.sql` | Table de l'équipe et règles d'accès, à lancer dans Supabase |
-| `dev/qg-fake.html` | Test de la présence à plusieurs onglets avec un faux Supabase |
-| `src/scenes.js` | Accueil (planètes) |
-| `src/app.js` | Accueil et navigation |
-| `dev/equipe.html` | Planche de test des personnages sous 4 angles |
+| `.github/workflows/release.yml` | Publication automatique d'une version sur GitHub |
+| `dev/` | Outils de développement (démo, faux Supabase, faux claude, captures, tests) |
