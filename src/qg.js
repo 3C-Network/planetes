@@ -413,7 +413,7 @@ var QG = (function () {
             '<line data-beam x1="' + b0[0] + '" y1="' + b0[1] + '" x2="' + b1[0] + '" y2="' + b1[1] + '" stroke="#6fdc8c" stroke-width="5" stroke-dasharray="6 6"/></svg>' +
           '<div data-ups class="lyr" style="z-index:11"></div>' +
           '<div class="ov tag big2" style="left:' + vtag[0] + 'px;top:' + vtag[1] + 'px;z-index:12">Coffre</div>' +
-          '<div class="ov tag big2" data-drive style="left:' + dtag[0] + 'px;top:' + dtag[1] + 'px;z-index:12;transform:none;background:#e8e4ff;color:#1a1233"></div>' +
+          '<div class="ov tag big2" data-drive hidden style="left:' + dtag[0] + 'px;top:' + dtag[1] + 'px;z-index:12;transform:none;background:#e8e4ff;color:#1a1233"></div>' +
           '<div class="ov tag big2" style="left:' + P(81.2, 33.6, 0)[0].toFixed(0) + 'px;top:' + P(81.2, 33.6, 0)[1].toFixed(0) + 'px;z-index:12">Parc</div>' +
           '<div data-qhits class="lyr" style="z-index:13"></div>' +
         '</div>' +
@@ -426,7 +426,7 @@ var QG = (function () {
           '<div class="pop paper" data-pop hidden><div data-prof></div><div data-team></div></div></div>' +
       '</header>' +
       '<div data-login class="veil" hidden><div class="paper logincard"></div></div>' +
-      '<details class="chunk qcard" style="right:20px;bottom:20px;width:360px"><summary data-sum>Exports Drive</summary><div data-list></div></details>' +
+      '<details class="chunk qcard" data-exports hidden style="right:20px;bottom:20px;width:360px"><summary data-sum>Exports Drive</summary><div data-list></div></details>' +
       '<div class="chunk zoombar"><button class="btn small mini" data-zoom="-1" aria-label="Dézoomer">−</button><button class="btn small mini" data-fit>Vue d’ensemble</button><button class="btn small mini" data-zoom="1" aria-label="Zoomer">+</button></div>';
     var q = function (s) { return box.querySelector(s); };
     world = q('[data-world]'); vp = q('[data-vp]');
@@ -520,6 +520,8 @@ var QG = (function () {
   function takenColors(i) { return DESKS.filter(function (d, j) { return j !== i && !(isLive() && d.owner.name === 'Place libre'); }).map(function (d) { return d.owner.color.toLowerCase(); }); }
   function cards(box) {
     var q = function (s) { return box.querySelector(s); };
+    // L'envoi vers le Drive n'existe pas encore (prévu en v1.4) : son compteur n'apparaît que dans la démonstration.
+    q('[data-drive]').hidden = q('[data-exports]').hidden = isLive();
     var nDrive = items.filter(function (it) { return it.st === 'drive'; }).length;
     put(q('[data-drive]'), 'Drive · ' + nDrive + ' vidéo' + (nDrive > 1 ? 's' : ''));
     put(q('[data-sum]'), 'Exports Drive <span class="count-s">' + nDrive + '</span>');

@@ -1,4 +1,4 @@
-// Planètes : mon profil, dans l'encart en haut à droite. Couleur de mon usine et statut « absent ».
+// Planètes : mon profil, dans l'encart en haut à droite de la planète Shorts. Couleur de mon usine et statut « absent ».
 // Gardé sur ce PC et envoyé à l'équipe avec la présence (NET), pour que chacun voie ma couleur et mon statut.
 var PROFIL = (function () {
   var KEY = 'planetes-profil';

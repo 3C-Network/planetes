@@ -109,8 +109,20 @@ const attendre = async (quoi, f, ms = 15000) => {
   assert.ok(lignes.includes('Écrit la liste des médias'), 'medias.md en clair');
   assert.ok(!lignes.some((l) => /npm/.test(l)), 'aucune commande npm');
 
-  // Retirer une idée, abandonner une tâche.
+  // Textes longs : rien n'est coupé, ni dans le fil, ni dans ce que reçoit l'agent.
+  const long = 'Première ligne\n' + 'mot '.repeat(1500) + 'FIN';
+  await attendre('Plume attend la validation de l’idée 2', async () => (await ipc('agents-etat')).agents.plume.statut === 'attente');
   await ipc('agents-production', false);
+  assert.ok((await ipc('agents-valider', 'plume', 'corriger', long)).differe);
+  e = await ipc('agents-etat');
+  assert.ok(e.agents.plume.journal.some((l) => l.texte === 'Corrections demandées : ' + long), 'remarque entière dans le fil');
+  assert.ok(e.agents.plume.aEnvoyer.includes(long), 'remarque entière pour l’agent');
+  assert.ok((await ipc('agents-idee', long)).ok);
+  e = await ipc('agents-etat');
+  assert.strictEqual(e.idees[e.idees.length - 1].sujet, long, 'idée entière, lignes comprises');
+  assert.ok((await ipc('agents-retirer-idee', e.idees[e.idees.length - 1].id)).ok);
+
+  // Retirer une idée, abandonner une tâche.
   await ipc('agents-idee', 'Idée à retirer');
   e = await ipc('agents-etat');
   assert.ok((await ipc('agents-retirer-idee', e.idees[e.idees.length - 1].id)).ok);

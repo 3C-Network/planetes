@@ -40,7 +40,9 @@ de 200 caractères environ, sinon l'outil d'installation échoue.
 Les planètes flottent autour du soleil. Shorts est ouverte, les autres arrivent plus tard.
 Le numéro de version est en bas à gauche.
 
-**Profil** (en haut à droite) : la couleur de son usine (les couleurs déjà prises par un collègue sont grisées)
+## Mon profil
+
+Sur la planète Shorts, en haut à droite : la couleur de son usine (les couleurs déjà prises par un collègue sont grisées)
 et l'interrupteur **Absent**. Absent, l'usine reste allumée mais ses fenêtres passent à l'orange, et l'équipe le voit.
 
 ## La planète Shorts
@@ -53,7 +55,7 @@ Un campus plus grand que l'écran : on glisse pour se déplacer, on zoome à la 
   La cheminée fume quand des agents travaillent.
 - **Espaces communs** : terrasse-salon, jardin et bassin, kiosque café, coffre vidéo et Drive de l'équipe.
   Chaque vidéo finie file dans le tuyau enterré de son usine (un filet lumineux à sa couleur) jusqu'au coffre,
-  puis monte dans le Drive.
+  puis monte dans le Drive. L'envoi vers le vrai Drive n'existe pas encore : c'est une animation.
 - **Le parc**, à droite : kiosque à musique, fontaine, bancs, pigeons, pique-nique ; des canards sur le bassin du jardin.
 - **Usines des collègues** : on peut y entrer pour regarder, en lecture seule.
 

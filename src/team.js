@@ -445,11 +445,12 @@ var TEAM_GFX = (function () {
     archives: decal(7.4, 1.11, 3.42, 0, WALL_Y),
     cafe: decal(17.0, 0.13, 3.7, 0, WALL_Y),
     idees: decal(6.41, 19.0, 3.8, 0, WALL_X),
-    // [style, texte, étage]
+    // Noms des salles : [style, texte, étage]. Une cloison cache le sol sur 0,9 case derrière elle (soubassement)
+    // et sa lisse coupe à 2,7 cases : les noms du fond tiennent entre les deux, ceux de devant loin du bord.
     sols: [
-      [decal(1.0, 9.4, 0, 1, FLOOR_M), 'ÉCRITURE', 1], [decal(13.0, 9.4, 0, 1, FLOOR_M), 'SON', 1], [decal(25.0, 9.4, 0, 1, FLOOR_M), 'RELECTURE', 1],
-      [decal(6.6, 23.6, 0, 1, FLOOR_M), 'MONTAGE', 1], [decal(21.6, 23.6, 0, 1, FLOOR_M), 'PUBLICATION', 1],
-      [decal(1.0, 9.4, 0, 0, FLOOR_M), 'BIBLIOTHÈQUE', 0], [decal(15.0, 9.4, 0, 0, FLOOR_M), 'CAFÉTÉRIA', 0], [decal(6.6, 23.6, 0, 0, FLOOR_M), 'RÉUNION', 0], [decal(20.6, 23.6, 0, 0, FLOOR_M), 'EXPÉDITION', 0]
+      [decal(3.0, 7.6, 0, 1, FLOOR_M), 'ÉCRITURE', 1], [decal(13.4, 7.6, 0, 1, FLOOR_M), 'SON', 1], [decal(25.2, 7.6, 0, 1, FLOOR_M), 'RELECTURE', 1],
+      [decal(9.2, 22.4, 0, 1, FLOOR_M), 'MONTAGE', 1], [decal(22.2, 19.0, 0, 1, FLOOR_M), 'PUBLICATION', 1],
+      [decal(2.4, 7.6, 0, 0, FLOOR_M), 'BIBLIOTHÈQUE', 0], [decal(15.2, 7.6, 0, 0, FLOOR_M), 'CAFÉTÉRIA', 0], [decal(8.0, 22.4, 0, 0, FLOOR_M), 'RÉUNION', 0], [decal(20.8, 22.4, 0, 0, FLOOR_M), 'EXPÉDITION', 0]
     ]
   };
   // Contour d'un étage à l'écran (cadrage de la caméra) et zone cliquable de l'étagère.

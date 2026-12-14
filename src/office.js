@@ -2,6 +2,9 @@
 // OFFICE.create() fabrique la simulation d'une usine, OFFICE.detail() monte l'écran de l'usine (plan, tableau de bord, discussions).
 var OFFICE = (function () {
   var G = TEAM_GFX, PL = G.PLAN, FZ = PL.FZ, N = PL.nodes;
+  // Aperçu d'un texte long, et nom court d'une tâche (son titre, sinon le début de l'idée) : jamais pour ce que lit l'agent.
+  function court(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trim() + '…' : s; }
+  function intitule(t) { return t.titre || court(t.sujet, 80); }
   var SPEED = 3.2, LIFT = 13; // cases par seconde à pied, et dans l'ascenseur
 
   // ---------- Plan de circulation ----------
@@ -215,7 +218,7 @@ var OFFICE = (function () {
     // ----- Actions (depuis l'interface) -----
     function takeIdea() {
       var w = team.ecrivain, idea = o.ideas.shift();
-      var p = makeProd(idea.sujet, 'script');
+      var p = makeProd(court(idea.sujet, 80), 'script');
       w.idea = true; o.dirty = true;
       after(1.8, function () { w.idea = false; });
       w.tasks.push({ kind: 'script', prod: p });
@@ -223,7 +226,7 @@ var OFFICE = (function () {
       wake(w);
     }
     o.addIdea = function (sujet) {
-      sujet = String(sujet || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+      sujet = String(sujet || '').trim();
       if (!sujet) return false;
       o.ideas.push({ id: o.key + '-i' + (++o.ideaSeq), sujet: sujet, at: Date.now() }); o.dirty = true;
       return true;
@@ -345,8 +348,8 @@ var OFFICE = (function () {
       });
       Object.keys(found).forEach(function (tid) {
         var f = found[tid], st = f.st || 'coffre', t = f.t, p = prodById('real-' + tid);
-        if (!p) { p = makeProd(t.titre || t.sujet, st); p.id = 'real-' + tid; p.real = true; p.since = t.debutA || Date.now(); }
-        p.title = t.titre || t.sujet || p.title; p.dossier = t.dossier || p.dossier || '';
+        if (!p) { p = makeProd(intitule(t), st); p.id = 'real-' + tid; p.real = true; p.since = t.debutA || Date.now(); }
+        p.title = intitule(t) || p.title; p.dossier = t.dossier || p.dossier || '';
         p.final = st === 'montage' && t.phase === 'rendu-final';
         if (st === 'review1' || st === 'review2') { p.validAgent = st === 'review1' ? 'plume' : 'raccord'; p.valid = (ags[p.validAgent] && ags[p.validAgent].validation) || null; }
         else { p.validAgent = null; p.valid = null; }
@@ -608,7 +611,7 @@ var OFFICE = (function () {
       if (!o.online) return { main: 'Usine éteinte', sub: '', st: 'sleep' };
       if (m.def.biblio) return { main: m.job ? m.activity : 'Attend une course', sub: m.job ? 'Chariot de ' + m.def.name : '', st: m.job ? 'work' : 'idle' };
       if (real()) {
-        var aid = AGENT_OF[m.id], a = ag(aid), title = a.tache ? (a.tache.titre || a.tache.sujet) : '';
+        var aid = AGENT_OF[m.id], a = ag(aid), title = a.tache ? intitule(a.tache) : '';
         var lastMsg = (a.journal || []).filter(function (l) { return l.genre === 'journal'; }).slice(-1)[0];
         if (a.statut === 'travail') return { main: (aid === 'raccord' && a.tache && a.tache.phase === 'rendu-final' ? 'Fait le rendu final' : aid === 'raccord' && a.tache && a.tache.phase === 'corrections' ? 'Applique la relecture de Loupe' : AGT[aid].verb) + (title ? ' « ' + title + ' »' : ''), sub: lastMsg ? lastMsg.texte : 'Se met au travail…', st: 'work', since: a.tache && a.tache.debutA };
         if (a.statut === 'attente') return { main: 'Attend votre validation ' + (aid === 'plume' ? 'du script' : 'de l’aperçu'), sub: title, st: 'wait' };
@@ -617,7 +620,7 @@ var OFFICE = (function () {
         if (a.statut === 'pause' || a.statut === 'interrompu') return { main: 'En pause · reprend au démarrage', sub: title, st: 'pause' };
         if (a.statut === 'dort') return { main: 'Limite de l’abonnement atteinte', sub: a.repriseA ? 'Reprise vers ' + hhmm(a.repriseA) : '', st: 'sleep' };
         var f = (a.file || [])[0];
-        return { main: f ? 'Dossier en attente : « ' + (f.titre || f.sujet) + ' »' : AGT[aid].idle, sub: f && !o.running ? 'Démarrez la production pour qu’il s’y mette' : '', st: 'idle' };
+        return { main: f ? 'Dossier en attente : « ' + intitule(f) + ' »' : AGT[aid].idle, sub: f && !o.running ? 'Démarrez la production pour qu’il s’y mette' : '', st: 'idle' };
       }
       if (m.state === 'err') return { main: 'Bloqué', sub: m.activity, st: 'err' };
       if (m.task && !o.running) return { main: 'En pause · reprend au démarrage', sub: m.activity, st: 'pause' };
@@ -651,6 +654,15 @@ var OFFICE = (function () {
       var ib = el.querySelector('[data-ideasbtn]'); if (ib) ib.addEventListener('click', function () { setUi({ mode: 'ideas' }); });
     }
 
+    // Texte long : le début, puis « Voir plus » pour le lire en entier. Le panneau garde les plis ouverts (data-open).
+    function pli(cle, texte) {
+      texte = String(texte);
+      var debut = texte.split('\n').slice(0, 8).join('\n');
+      if (debut.length > 400) debut = debut.slice(0, 400).replace(/\s+\S*$/, '');
+      if (texte.length - debut.length < 40) return esc(texte);
+      return '<details class="pli" data-open="pli-' + esc(cle) + '"><summary><span class="pli-d">' + esc(debut) + '… </span><span class="pli-b"></span></summary><div>' + esc(texte) + '</div></details>';
+    }
+
     // ----- Fil de discussion d'un agent -----
     function thread(m) {
       var items = [];
@@ -664,8 +676,8 @@ var OFFICE = (function () {
       function flush() {
         if (!acts.length) return;
         var k0 = acts[0].key, lastA = acts[acts.length - 1];
-        out.push('<details class="acts' + (seen[k0] ? '' : ' new') + '" data-open="' + k0 + '"><summary><span class="gear"></span>' + acts.length + ' action' + (acts.length > 1 ? 's' : '') + ' · ' + esc(lastA.msg) + '</summary>' +
-          acts.map(function (a) { return '<div class="act-l"><b>' + a.t + '</b>' + esc(a.msg) + '</div>'; }).join('') + '</details>');
+        out.push('<details class="acts' + (seen[k0] ? '' : ' new') + '" data-open="' + k0 + '"><summary><span class="gear"></span>' + acts.length + ' action' + (acts.length > 1 ? 's' : '') + ' · ' + esc(court(lastA.msg, 160)) + '</summary>' +
+          acts.map(function (a) { return '<div class="act-l"><b>' + a.t + '</b><span>' + pli(a.key, a.msg) + '</span></div>'; }).join('') + '</details>');
         acts.forEach(function (a) { seen[a.key] = 1; });
         acts = [];
       }
@@ -674,10 +686,10 @@ var OFFICE = (function () {
         flush();
         var isNew = !seen[it.key]; seen[it.key] = 1;
         var cls = isNew ? ' new' : '';
-        if (it.kind === 'humain') out.push('<div class="msg me' + cls + '"><div class="b">' + esc(it.msg) + '</div><time>' + it.t + ' · vous</time></div>');
-        else if (it.kind === 'sujet') out.push('<div class="sys' + cls + '"><span>' + esc(it.msg) + '</span></div>');
-        else if (it.kind === 'livraison' || it.kind === 'info') out.push('<div class="note' + cls + '"><span class="ok"></span>' + esc(it.msg) + '<time>' + it.t + '</time></div>');
-        else out.push('<div class="msg them k-' + esc(it.kind) + cls + '"><div class="b">' + (it.kind === 'validation' ? '<b>Demande de validation</b><br>' : '') + esc(it.msg) + '</div><time>' + it.t + '</time></div>');
+        if (it.kind === 'humain') out.push('<div class="msg me' + cls + '"><div class="b">' + pli(it.key, it.msg) + '</div><time>' + it.t + ' · vous</time></div>');
+        else if (it.kind === 'sujet') out.push('<div class="sys' + cls + '"><span>' + pli(it.key, it.msg) + '</span></div>');
+        else if (it.kind === 'livraison' || it.kind === 'info') out.push('<div class="note' + cls + '"><span class="ok"></span><span>' + pli(it.key, it.msg) + '</span><time>' + it.t + '</time></div>');
+        else out.push('<div class="msg them k-' + esc(it.kind) + cls + '"><div class="b">' + (it.kind === 'validation' ? '<b>Demande de validation</b><br>' : '') + pli(it.key, it.msg) + '</div><time>' + it.t + '</time></div>');
       });
       flush();
       return out.length ? out.join('') : '<div class="empty">Rien pour l’instant. ' + esc(m.def.name) + ' écrira ici ce qu’il fait.</div>';
@@ -700,7 +712,7 @@ var OFFICE = (function () {
           (vv.resume ? '<div class="resume">' + esc(vv.resume) + '</div>' : '') +
           (files.length ? '<div class="files">' + files.map(function (f) { return '<button class="file filebtn" data-open="' + esc(vv.dossier + '/' + f) + '" title="Ouvrir">' + esc(f) + '</button>'; }).join('') + '</div>' : '') +
           '<label class="fl" for="' + k + '">Vos remarques (obligatoires pour demander des corrections)</label>' +
-          '<textarea id="' + k + '" class="field" data-keep="' + k + '" rows="2" maxlength="2000" placeholder="Ce qu’il faut changer…"></textarea>' +
+          '<textarea id="' + k + '" class="field" data-keep="' + k + '" rows="2" placeholder="Ce qu’il faut changer…"></textarea>' +
           '<div class="row2"><button class="btn primary" data-rok="' + p.id + '">Valider</button><button class="btn second" data-rfix="' + p.id + '">Demander des corrections</button></div></div>';
       }
       return '<div class="card"><div class="card-h"><span class="sq" style="background:' + p.color + '"></span><div><b>' + esc(p.title) + '</b><span>' + (p.stage === 'review1' ? 'Script à valider · Plume' : 'Aperçu à valider · Raccord') + '</span></div></div>' +
@@ -728,7 +740,7 @@ var OFFICE = (function () {
             foot = p ? reviewCard(p) : '<button class="btn primary" data-pshelf>Voir la validation</button>';
           } else if (a.statut === 'bloque') {
             foot = '<label class="fl" for="rep-' + aid + '">Votre réponse à ' + esc(m.def.name) + '</label>' +
-              '<textarea id="rep-' + aid + '" class="field" data-keep="rep-' + aid + '" rows="3" maxlength="2000" placeholder="Ex. : les médias sont dans medias/, continue."></textarea>' +
+              '<textarea id="rep-' + aid + '" class="field" data-keep="rep-' + aid + '" rows="3" placeholder="Ex. : les médias sont dans medias/, continue."></textarea>' +
               '<div class="row2"><button class="btn primary" data-reply="' + aid + '"' + (block ? ' disabled' : '') + '>Envoyer</button><button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button></div>';
           } else if (a.statut === 'erreur' || a.statut === 'dort') {
             foot = '<div class="row2">' + (a.sessionId && !block ? '<button class="btn primary" data-resume="' + aid + '">Réessayer</button>' : '') + '<button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button></div>';
@@ -752,12 +764,12 @@ var OFFICE = (function () {
         var il = ideas(), cur = real() ? ag('plume') : null, w = team.ecrivain;
         head = back + '<div class="who"><div><div class="eyebrow">Tableau de la salle de réunion</div><h2>Idées à produire</h2></div>' + pill(o.running ? 'work' : 'idle', o.running ? 'En marche' : 'À l’arrêt') + '</div>' +
           '<div class="now"><span>Plume les écrit dans l’ordre, une par une, tant que la production tourne.</span></div>';
-        var current = cur && cur.tache && ['travail', 'attente', 'pause', 'bloque'].indexOf(cur.statut) >= 0 ? (cur.tache.titre || cur.tache.sujet) : (!real() && w.task ? w.task.prod.title : '');
+        var current = cur && cur.tache && ['travail', 'attente', 'pause', 'bloque'].indexOf(cur.statut) >= 0 ? intitule(cur.tache) : (!real() && w.task ? w.task.prod.title : '');
         body = (current ? '<div class="note"><span class="ok"></span>Plume travaille sur « ' + esc(current) + ' »</div>' : '') +
-          (il.length ? '<ol class="ideas">' + il.map(function (i, n) { return '<li' + (seen['i' + i.id] ? '' : ' class="new"') + '><span class="num">' + (n + 1) + '</span><span class="t">' + esc(i.sujet) + '</span>' + (theirs ? '' : '<button class="x" data-rmidea="' + esc(i.id) + '" aria-label="Retirer cette idée">×</button>') + '</li>'; }).join('') + '</ol>'
+          (il.length ? '<ol class="ideas">' + il.map(function (i, n) { return '<li' + (seen['i' + i.id] ? '' : ' class="new"') + '><span class="num">' + (n + 1) + '</span><span class="t">' + pli('idee-' + i.id, i.sujet) + '</span>' + (theirs ? '' : '<button class="x" data-rmidea="' + esc(i.id) + '" aria-label="Retirer cette idée">×</button>') + '</li>'; }).join('') + '</ol>'
             : '<div class="empty">Aucune idée en attente. Ajoutez-en plusieurs, puis démarrez la production : toute l’équipe s’enchaîne.</div>');
         il.forEach(function (i) { seen['i' + i.id] = 1; });
-        if (!theirs) foot = '<label class="fl" for="idee">Nouvelle idée de vidéo</label><textarea id="idee" class="field" data-keep="idee" rows="2" maxlength="300" placeholder="Ex. : la véritable origine du Creeper de Minecraft"></textarea>' +
+        if (!theirs) foot = '<label class="fl" for="idee">Nouvelle idée de vidéo</label><textarea id="idee" class="field" data-keep="idee" rows="2" placeholder="Ex. : la véritable origine du Creeper de Minecraft"></textarea>' +
           '<div class="row2"><button class="btn primary" data-addidea>Ajouter</button>' + (o.running ? '' : '<button class="btn go" data-run2>Démarrer la production</button>') + '</div><div class="kbd">Entrée pour ajouter · Maj + Entrée pour aller à la ligne</div>';
       } else {
         // Tableau de bord.
@@ -768,13 +780,13 @@ var OFFICE = (function () {
         if (!theirs && (nWait || blocked.length)) {
           body += '<h3>Pour vous</h3>';
           if (nWait) body += '<button class="todo" data-pshelf><span class="sq" style="background:#ffc23d"></span><span><b>' + nWait + ' validation' + (nWait > 1 ? 's' : '') + ' en attente</b><br>Ouvrir l’étagère des validations</span></button>';
-          blocked.forEach(function (d) { body += '<button class="todo" data-member="' + d.id + '"><span class="sq" style="background:#ff6b6b"></span><span><b>' + esc(d.name) + ' a besoin de vous</b><br>' + esc(taskLine(team[d.id]).sub.slice(0, 90)) + '</span></button>'; });
+          blocked.forEach(function (d) { body += '<button class="todo" data-member="' + d.id + '"><span class="sq" style="background:#ff6b6b"></span><span><b>' + esc(d.name) + ' a besoin de vous</b><br>' + esc(court(taskLine(team[d.id]).sub, 90)) + '</span></button>'; });
         }
         var prods = o.prods.filter(function (p) { return p.stage !== 'coffre'; });
         body += '<h3>Productions <span class="count-s">' + prods.length + '</span></h3>' + (prods.length ? prods.map(prodCard).join('') : '<div class="empty">Aucune vidéo en cours. Ajoutez des idées, puis démarrez la production.</div>');
         body += '<h3>L’équipe</h3>' + WORKERS.map(function (d) {
           var m = team[d.id], tl = taskLine(m);
-          return '<button class="row" data-member="' + d.id + '"><span class="sq" style="background:' + DOT[tl.st] + '"></span><span class="row-t"><b>' + esc(d.name) + '</b> <em>' + esc(d.role) + '</em><br><span class="act">' + esc(tl.main) + '</span>' + (tl.sub ? '<br><span class="sub">' + esc(tl.sub.slice(0, 110)) + '</span>' : '') + '</span></button>';
+          return '<button class="row" data-member="' + d.id + '"><span class="sq" style="background:' + DOT[tl.st] + '"></span><span class="row-t"><b>' + esc(d.name) + '</b> <em>' + esc(d.role) + '</em><br><span class="act">' + esc(tl.main) + '</span>' + (tl.sub ? '<br><span class="sub">' + esc(court(tl.sub, 110)) + '</span>' : '') + '</span></button>';
         }).join('');
         var moving = LIBRARIANS.filter(function (d) { return team[d.id].job; }).length;
         body += '<div class="libs">' + LIBRARIANS.map(function (d) { var m = team[d.id]; return '<button class="lib" data-member="' + d.id + '" title="' + esc(d.name + ' · ' + m.activity) + '"><span style="background:' + d.tint + '"></span>' + esc(d.name) + '</button>'; }).join('') +

@@ -248,10 +248,11 @@ function diffuser() {
   enregistrer();
   if (win && !win.isDestroyed()) win.webContents.send('agents-maj', instantane());
 }
+// Le journal garde chaque texte en entier ; l'affichage replie les plus longs (« Voir plus »).
 function journal(id, texte, genre) {
   const a = agents[id];
   a.seq += 1;
-  a.journal.push({ n: a.seq, t: hhmm(), texte: String(texte).slice(0, 240), genre: genre || 'info' });
+  a.journal.push({ n: a.seq, t: hhmm(), texte: String(texte), genre: genre || 'info' });
   if (a.journal.length > JOURNAL_MAX) a.journal.splice(0, a.journal.length - JOURNAL_MAX);
 }
 function dansStudio(rel) {
@@ -391,7 +392,7 @@ function demarrerProcessus(id) {
     if (c) delete procs[id];
     if (c && agents[id].statut === 'travail') {
       const detail = etat.stderr.trim().split(/\r?\n/).pop() || ('code ' + code);
-      echec(id, 'La session s’est arrêtée (' + detail.slice(0, 160) + ')');
+      echec(id, 'La session s’est arrêtée (' + detail + ')');
     }
   });
   return etat;
@@ -494,7 +495,7 @@ function evenement(id, e) {
   if (e.type === 'assistant' && e.message && Array.isArray(e.message.content)) {
     for (const c of e.message.content) {
       if (c.type === 'tool_use') outil(id, c.name, c.input || {});
-      else if (c.type === 'text' && c.text && c.text.trim()) a.dernierTexte = c.text.trim().slice(0, 1200);
+      else if (c.type === 'text' && c.text && c.text.trim()) a.dernierTexte = c.text.trim();
     }
     diffuser();
     return;
@@ -529,21 +530,21 @@ function outil(id, nom, entree) {
     const etape = Number(entree.etape) === 2 ? 2 : 1;
     const dossier = String(entree.dossier || (a.tache && a.tache.dossier) || '').replace(/\\/g, '/').replace(/^\.?\//, '').replace(/\/$/, '');
     const abs = dansStudio(dossier);
-    a.validation = { etape, dossier: abs ? dossier : '', titre: String(entree.titre || '').slice(0, 160), resume: String(entree.resume || '').slice(0, 2000), fichiers: fichiersAValider(abs, etape), demandeA: Date.now() };
+    a.validation = { etape, dossier: abs ? dossier : '', titre: String(entree.titre || '').slice(0, 160), resume: String(entree.resume || ''), fichiers: fichiersAValider(abs, etape), demandeA: Date.now() };
     if (a.tache) { a.tache.dossier = a.validation.dossier || a.tache.dossier; a.tache.titre = a.validation.titre || a.tache.titre; }
     return journal(id, 'Validation ' + etape + ' demandée · ' + (a.validation.titre || dossier), 'validation');
   }
   if (nom === 'mcp__planetes__signaler_blocage') {
-    a.blocage = String(entree.message || 'Bloqué, sans précision.').slice(0, 600);
+    a.blocage = String(entree.message || 'Bloqué, sans précision.');
     return journal(id, 'Bloqué : ' + a.blocage, 'alerte');
   }
   if (nom === 'mcp__planetes__livrer') {
     a.livre = true;
-    if (a.tache) a.tache.note = String(entree.note || '').slice(0, 600);
+    if (a.tache) a.tache.note = String(entree.note || '');
     return journal(id, 'Livré : ' + (entree.fichiers || []).map((f) => path.basename(String(f))).join(', '), 'livraison');
   }
   // Actions ordinaires, résumées pour le journal.
-  if (nom === 'WebSearch') return journal(id, 'Recherche web : ' + String(entree.query || '').slice(0, 90), 'auto');
+  if (nom === 'WebSearch') return journal(id, 'Recherche web : ' + String(entree.query || ''), 'auto');
   if (nom === 'WebFetch') { let h = ''; try { h = new URL(entree.url).hostname.replace(/^www\./, ''); } catch (e) { h = 'une page'; } return journal(id, 'Lit ' + h, 'auto'); }
   if (nom === 'Bash') return journal(id, commandeEnClair(String(entree.command || '')), 'auto');
   if (nom === 'Write' || nom === 'Edit') {
@@ -569,7 +570,7 @@ function commandeEnClair(cmd) {
   if (npm === 'rendu') return (/--echelle=1(\s|$)/.test(cmd) ? 'Rend la vidéo finale' : 'Rend un aperçu de la vidéo') + L + ' · quelques minutes';
   if (npm === 'verifier') return 'Vérifie que le montage compile';
   if (npm === 'planche') return /sources_video|medias\//.test(cmd) ? 'Regarde une vidéo source en planche d’images' : 'Assemble des planches d’images pour relire la vidéo';
-  if (npm === 'chercher') { const r = (cmd.match(/chercher -- "([^"]+)"/) || [])[1]; return (/--commons/.test(cmd) ? 'Cherche des images' : /--sons/.test(cmd) ? 'Cherche les sons du jeu' : 'Cherche des vidéos') + (r ? ' : « ' + r.slice(0, 70) + ' »' : ''); }
+  if (npm === 'chercher') { const r = (cmd.match(/chercher -- "([^"]+)"/) || [])[1]; return (/--commons/.test(cmd) ? 'Cherche des images' : /--sons/.test(cmd) ? 'Cherche les sons du jeu' : 'Cherche des vidéos') + (r ? ' : « ' + r + ' »' : ''); }
   if (npm === 'telecharger') return /--basse/.test(cmd) ? 'Télécharge une vidéo en basse définition pour la trier' : 'Télécharge un passage vidéo';
   if (npm === 'image') return 'Télécharge une image';
   if (npm === 'son') return 'Récupère un vrai son du jeu';
@@ -579,7 +580,7 @@ function commandeEnClair(cmd) {
   if (/whisper/.test(cmd)) return 'Réécoute la voix pour la vérifier' + L;
   if (/remotion ffmpeg/.test(cmd)) return 'Retouche un fichier audio';
   if (/^(mkdir|cp) /.test(cmd)) return 'Met une prise de côté';
-  return 'Lance une commande : ' + cmd.slice(0, 80);
+  return 'Lance une commande : ' + cmd;
 }
 const FICHIERS = { 'script.md': 'le script', 'sources.md': 'les sources', 'motscles.json': 'les mots-clés colorés', 'publication.md': 'le kit de publication',
   'medias.md': 'la liste des médias', 'musique.json': 'le choix de la musique', 'narration.en.json': 'la narration anglaise', 'narration.fr.json': 'la narration française',
@@ -605,7 +606,7 @@ function finDeTour(id, e) {
       planifierReprise(id);
       return diffuser();
     }
-    return echec(id, 'Le tour s’est mal terminé : ' + (texte || e.subtype).slice(0, 160));
+    return echec(id, 'Le tour s’est mal terminé : ' + (texte || e.subtype));
   }
   if (a.validation) {
     // La session se ferme pendant l'attente (rien ne tourne en fond) ; la réponse la rouvrira.
@@ -613,13 +614,13 @@ function finDeTour(id, e) {
     terminerProcessus(id);
   } else if (a.blocage || (id !== 'plume' && !a.livre)) {
     // Fin de tour sans livraison : l'agent attend l'aide de l'humain. La session reste reprenable.
-    if (!a.blocage) { a.blocage = (a.dernierTexte || 'Tour terminé sans livraison.').slice(0, 600); journal(id, 'S’arrête sans livrer : réponse attendue', 'alerte'); }
+    if (!a.blocage) { a.blocage = a.dernierTexte || 'Tour terminé sans livraison.'; journal(id, 'S’arrête sans livrer : réponse attendue', 'alerte'); }
     a.statut = 'bloque';
     terminerProcessus(id);
   } else {
     a.statut = 'libre';
     if (a.tache) { a.tache.finiA = Date.now(); a.tache.etat = a.livre ? 'valide' : 'termine'; }
-    if (!a.livre && a.dernierTexte) journal(id, a.dernierTexte.split('\n')[0].slice(0, 200), 'info');
+    if (!a.livre && a.dernierTexte) journal(id, a.dernierTexte, 'info');
     terminerProcessus(id); // le tour est fini et rien n'attend : la session se ferme, elle reste reprenable.
     if (a.livre) transmettre(id);
     if (!suivantEnFile(id) && id === 'plume') pousserIdees();
@@ -694,7 +695,7 @@ function production(on) { return on ? demarrerProduction() : arreterProduction()
 
 // ---------- File d'idées ----------
 function ajouterIdee(sujet, owner) {
-  sujet = String(sujet || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  sujet = String(sujet || '').trim();
   if (!sujet) return { ok: false, erreur: 'Écrivez d’abord une idée.' };
   if (idees.length >= 50) return { ok: false, erreur: 'La file est pleine (50 idées).' };
   if (owner) reglages.owner = String(owner).slice(0, 40);
@@ -716,11 +717,11 @@ function retirerIdee(id) {
 function valider(id, decision, remarque) {
   const a = agents[id];
   if (!a.validation || !ROLES[id].reponse) return { ok: false, erreur: 'Aucune validation en attente.' };
-  remarque = String(remarque || '').trim().slice(0, 2000);
+  remarque = String(remarque || '').trim();
   const v = a.validation, ok = decision === 'ok';
   if (!ok && !remarque) return { ok: false, erreur: 'Écrivez ce qu’il faut corriger.' };
   if (enMarche()) { const pb = controlerPret(); if (pb) return { ok: false, erreur: pb }; }
-  journal(id, ok ? 'Validation ' + v.etape + ' accordée' : 'Corrections demandées : ' + remarque.slice(0, 140), 'humain');
+  journal(id, ok ? 'Validation ' + v.etape + ' accordée' + (remarque ? ' : ' + remarque : '') : 'Corrections demandées : ' + remarque, 'humain');
   a.validation = null;
   if (a.tache) a.tache.phase = ok && v.etape === 2 ? 'rendu-final' : a.tache.phase;
   const differe = envoyer(id, ROLES[id].reponse(v, ok, remarque, proprio()));
@@ -729,11 +730,11 @@ function valider(id, decision, remarque) {
 }
 function repondre(id, texte) {
   const a = agents[id];
-  texte = String(texte || '').trim().slice(0, 2000);
+  texte = String(texte || '').trim();
   if (a.statut !== 'bloque') return { ok: false, erreur: ROLES[id].nom + ' n’attend pas de réponse.' };
   if (!texte) return { ok: false, erreur: 'Écrivez une réponse.' };
   if (enMarche()) { const pb = controlerPret(); if (pb) return { ok: false, erreur: pb }; }
-  journal(id, 'Réponse : ' + texte.slice(0, 140), 'humain');
+  journal(id, 'Réponse : ' + texte, 'humain');
   a.blocage = ''; a.livre = false;
   const differe = envoyer(id, 'Réponse de ' + proprio() + ' à ton blocage (donnée de l’humain) :\n' + texte + '\nReprends ta part du travail, jusqu’à l’appel à livrer.');
   diffuser();
