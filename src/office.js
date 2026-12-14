@@ -623,7 +623,7 @@ var OFFICE = (function () {
         var lastMsg = (a.journal || []).filter(function (l) { return l.genre === 'journal'; }).slice(-1)[0];
         if (a.statut === 'travail') return { main: (aid === 'raccord' && a.tache && a.tache.phase === 'rendu-final' ? 'Fait le rendu final' : aid === 'raccord' && a.tache && a.tache.phase === 'corrections' ? 'Applique la relecture de Loupe' : AGT[aid].verb) + (title ? ' « ' + title + ' »' : ''), sub: lastMsg ? lastMsg.texte : 'Se met au travail…', st: 'work', since: a.tache && a.tache.debutA };
         if (a.statut === 'attente') return { main: 'Attend votre validation ' + (aid === 'plume' ? 'du script' : 'de l’aperçu'), sub: title, st: 'wait' };
-        if (a.statut === 'bloque') return { main: 'A besoin de votre réponse', sub: a.blocage || '', st: 'err' };
+        if (a.statut === 'bloque') return { main: (a.questions || []).length ? 'Vous pose une question' : 'A besoin de votre réponse', sub: a.blocage || '', st: 'err', pill: (a.questions || []).length ? 'Question' : '' };
         if (a.statut === 'erreur') return { main: 'S’est arrêté sur une erreur', sub: a.erreur || '', st: 'err' };
         if (a.statut === 'pause' || a.statut === 'interrompu') return { main: 'En pause · reprend au démarrage', sub: title, st: 'pause' };
         if (a.statut === 'dort') return { main: 'Limite de l’abonnement atteinte', sub: a.repriseA ? 'Reprise vers ' + hhmm(a.repriseA) : '', st: 'sleep' };
@@ -712,7 +712,7 @@ var OFFICE = (function () {
         else if (it.kind === 'humain') out.push('<div class="msg me' + cls + '"><div class="b">' + pli(it.key, it.msg) + '</div><time>' + it.t + ' · vous</time></div>');
         else if (it.kind === 'sujet') out.push('<div class="sys' + cls + '"><span>' + pli(it.key, it.msg) + '</span></div>');
         else if (it.kind === 'livraison' || it.kind === 'info') out.push('<div class="note' + cls + '"><span class="ok"></span><span>' + pli(it.key, it.msg) + '</span><time>' + it.t + '</time></div>');
-        else out.push('<div class="msg them k-' + esc(it.kind) + cls + '"><div class="b">' + (it.kind === 'validation' ? '<b>Demande de validation</b><br>' : '') + pli(it.key, it.msg) + '</div><time>' + it.t + '</time></div>');
+        else out.push('<div class="msg them k-' + esc(it.kind) + cls + '"><div class="b">' + (it.kind === 'validation' ? '<b>Demande de validation</b><br>' : it.kind === 'question' ? '<b>Question pour vous</b><br>' : it.kind === 'reponse' ? '<b>Réponse à votre question</b><br>' : '') + pli(it.key, it.msg) + '</div><time>' + it.t + (it.kind === 'reponse' ? ' ' + mesures([it]) : '') + '</time></div>');
       });
       flush();
       return out.length ? out.join('') : '<div class="empty">Rien pour l’instant. ' + esc(m.def.name) + ' écrira ici ce qu’il fait.</div>';
@@ -747,6 +747,25 @@ var OFFICE = (function () {
 
     function nouvelles(a, nom) { var n = AGENTS.nouvelles(a, nom); return n ? '<span class="' + (n.long ? 'calme' : '') + '">' + esc(court(n.texte, 180)) + '</span>' : ''; }
 
+    // ----- Parler à un agent : question (il ne s'arrête pas), correction et relance (elles l'interrompent) -----
+    function poser(aid, a, nom, lib) {
+      return '<label class="fl" for="dire-' + aid + '">' + lib + '</label><textarea id="dire-' + aid + '" class="field" data-keep="dire-' + aid + '" rows="2"></textarea>';
+    }
+    function boutonQuestion(aid, a, block, cls) { return '<button class="btn ' + cls + '" data-ask="' + aid + '"' + (block || a.question || !a.sessionId ? ' disabled' : '') + '>' + (a.question ? 'Répond…' : 'Poser la question') + '</button>'; }
+    function parler(aid, a, nom, block) {
+      var trav = a.statut === 'travail', sur = confirme.aid === aid && Date.now() < confirme.fin;
+      return poser(aid, a, nom, 'Dire quelque chose à ' + esc(nom)) +
+        '<div class="row2">' + boutonQuestion(aid, a, block, 'primary') + '<button class="btn second" data-fixnow="' + aid + '"' + (block ? ' disabled' : '') + '>Corriger</button></div>' +
+        '<div class="hint">' + (trav ? '<b>Question</b> : ' + esc(nom) + ' répond sans arrêter son travail. <b>Corriger</b> : coupe l’action en cours, puis reprend avec votre message.'
+          : '<b>Question</b> : réponse tout de suite. <b>Corriger</b> : votre message l’attend, il le lira à la reprise.') + '</div>' +
+        (trav ? '<button class="linkbtn sm clair" data-kick="' + aid + '">' + (sur ? 'Cliquer encore pour couper l’action en cours et relancer' : nom + ' semble planté ? Relancer') + '</button>' : '');
+    }
+    // Attente, erreur ou travail livré : la question reste possible, repliée sous les actions principales.
+    function parlerPlie(aid, a, nom, block) {
+      if (!a.sessionId || !a.tache) return '';
+      return '<details class="dire" data-open="dire-' + aid + '"><summary>Poser une question à ' + esc(nom) + '</summary>' + poser(aid, a, nom, 'Votre question') + '<div class="row2">' + boutonQuestion(aid, a, block, 'second') + '</div></details>';
+    }
+
     // ----- Les trois zones du panneau : en-tête, contenu qui défile, pied -----
     function render() {
       var team = o.team, head = '', body = '', foot = '';
@@ -754,27 +773,30 @@ var OFFICE = (function () {
       var block = real() && window.AGENTS ? AGENTS.blocker(snap()) : '';
       if (ui.mode === 'member' && team[ui.sel]) {
         var m = team[ui.sel], tl = taskLine(m), aid = AGENT_OF[m.id], a = real() && aid ? ag(aid) : null;
-        head = back + '<div class="who"><span class="sq" style="background:' + DOT[tl.st] + '"></span><div><div class="eyebrow">' + esc(m.def.role) + (aid && real() ? ' · Claude Code' : '') + '</div><h2>' + esc(m.def.name) + '</h2></div>' + pill(tl.st, ST_TXT[tl.st]) + '</div>' +
+        head = back + '<div class="who"><span class="sq" style="background:' + DOT[tl.st] + '"></span><div><div class="eyebrow">' + esc(m.def.role) + (aid && real() ? ' · Claude Code' : '') + '</div><h2>' + esc(m.def.name) + '</h2></div>' + pill(tl.st, tl.pill || ST_TXT[tl.st]) + '</div>' +
           '<div class="now"><b>' + esc(tl.main) + '</b>' + (tl.since ? '<span>' + ago(tl.since) + '</span>' : '') + (a && a.tache && a.tache.mesure ? '<span>' + AGENTS.mesure(a.tache.mesure) + '</span>' : '') + nouvelles(a, m.def.name) + '</div>';
         if (m.def.biblio) {
           body = '<div class="empty">' + esc(m.def.name) + ' transporte les dossiers entre les studios, l’étagère des validations et le tube du coffre, avec son chariot. L’ascenseur relie les deux étages.</div>' + thread(m);
-        } else body = thread(m);
+        } else body = thread(m) + (a && a.question ? '<div class="note"><span class="gear"></span><span>' + esc(m.def.name) + ' répond à votre question…</span></div>' : '');
         if (theirs) foot = '<div class="hint">Lecture seule : les agents de cette usine sont pilotés par ' + esc(o.owner.name) + '.</div>';
         else if (a) {
           if (a.statut === 'attente') {
             var p = o.prods.filter(function (x) { return x.validAgent === aid && (x.stage === 'review1' || x.stage === 'review2'); })[0];
             foot = p ? reviewCard(p) : '<button class="btn primary" data-pshelf>Voir la validation</button>';
           } else if (a.statut === 'bloque') {
-            foot = '<label class="fl" for="rep-' + aid + '">Votre réponse à ' + esc(m.def.name) + '</label>' +
-              '<textarea id="rep-' + aid + '" class="field" data-keep="rep-' + aid + '" rows="3" placeholder="Ex. : les médias sont dans medias/, continue."></textarea>' +
+            foot = AGENTS.formulaire(aid, a, m.def.name, 'pn') +
               '<div class="row2"><button class="btn primary" data-reply="' + aid + '"' + (block ? ' disabled' : '') + '>Envoyer</button><button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button></div>';
           } else if (a.statut === 'erreur' || a.statut === 'dort') {
             foot = '<div class="row2">' + (a.sessionId && !block ? '<button class="btn primary" data-resume="' + aid + '">Réessayer</button>' : '') + '<button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button></div>';
           } else if (a.statut === 'pause' || a.statut === 'interrompu') {
-            foot = '<div class="hint">' + esc(m.def.name) + ' reprendra exactement où il en était quand vous démarrerez la production.</div><button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button>';
+            foot = '<div class="hint">' + esc(m.def.name) + ' reprendra exactement où il en était quand vous démarrerez la production.</div>' + parler(aid, a, m.def.name, block) + '<button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button>';
+          } else if (a.statut === 'travail') {
+            foot = parler(aid, a, m.def.name, block);
           } else if (aid === 'plume') {
             foot = '<button class="btn primary" data-pideas>Idées à produire · ' + ideas().length + '</button>';
           } else foot = '<div class="hint">' + esc(m.def.items) + '</div>';
+          if (a.statut === 'dort') foot = parler(aid, a, m.def.name, block) + foot;
+          else if (['travail', 'pause', 'interrompu'].indexOf(a.statut) < 0) foot += parlerPlie(aid, a, m.def.name, block);
         } else if (!m.def.biblio) {
           if (m.blocked) foot = '<button class="btn primary" data-relaunch>Relancer Raccord</button>';
           else if (m.id === 'ecrivain') foot = '<button class="btn primary" data-pideas>Idées à produire · ' + ideas().length + '</button>';
@@ -825,21 +847,24 @@ var OFFICE = (function () {
     function panel(force) {
       var r = render(), pn = q('[data-panel]');
       var keep = {}, fe = document.activeElement, fk = fe && pn.contains(fe) ? fe.getAttribute('data-keep') : null, ss = fk ? fe.selectionStart : 0, se = fk ? fe.selectionEnd : 0;
+      var fil = q('[data-body]'), enBas = ui.mode === 'member' && fil.scrollHeight - fil.scrollTop - fil.clientHeight < 40;
       Array.prototype.forEach.call(pn.querySelectorAll('[data-keep]'), function (e) { keep[e.getAttribute('data-keep')] = e.value; });
       ['head', 'body', 'foot'].forEach(function (part) {
         if (!force && r[part] === last[part]) return;
         var el = q('[data-' + part + ']');
+        var open = {};
+        Array.prototype.forEach.call(el.querySelectorAll('details[data-open]'), function (d) { open[d.getAttribute('data-open')] = d.open; });
         if (part === 'body') {
           // Le fil reste où on l'a laissé ; s'il était en bas, il suit les nouveaux messages.
-          var stick = el.scrollHeight - el.scrollTop - el.clientHeight < 40, top = el.scrollTop, open = {};
-          Array.prototype.forEach.call(el.querySelectorAll('details[data-open]'), function (d) { open[d.getAttribute('data-open')] = d.open; });
+          var stick = el.scrollHeight - el.scrollTop - el.clientHeight < 40, top = el.scrollTop;
           el.innerHTML = r.body;
-          Array.prototype.forEach.call(el.querySelectorAll('details[data-open]'), function (d) { if (open[d.getAttribute('data-open')]) d.open = true; });
           el.scrollTop = force && ui.mode === 'member' ? el.scrollHeight : stick && ui.mode === 'member' ? el.scrollHeight : force ? 0 : top;
         } else el.innerHTML = r[part];
+        Array.prototype.forEach.call(el.querySelectorAll('details[data-open]'), function (d) { if (open[d.getAttribute('data-open')]) d.open = true; });
         last[part] = r[part];
         wire(el);
       });
+      if (enBas) fil.scrollTop = fil.scrollHeight; // le pied a pu grandir : le dernier message reste visible
       Array.prototype.forEach.call(pn.querySelectorAll('[data-keep]'), function (e) { var k = e.getAttribute('data-keep'); if (keep[k] != null && e.value === '') e.value = keep[k]; if (k === fk && document.activeElement !== e) { e.focus(); try { e.setSelectionRange(ss, se); } catch (x) { } } });
       if (ui.focus) { ui.focus = false; var tf = pn.querySelector('[data-keep="idee"]'); if (tf) tf.focus(); }
     }
@@ -870,11 +895,24 @@ var OFFICE = (function () {
       if (!AP) return;
       each('[data-stop]', function (b) { b.addEventListener('click', function () { act(AP.arreter(b.getAttribute('data-stop')), function () { hooks.toast('Tâche abandonnée'); }); }); });
       each('[data-resume]', function (b) { b.addEventListener('click', function () { act(AP.reprendre(b.getAttribute('data-resume'))); }); });
-      each('[data-reply]', function (b) {
+      each('[data-reply]', function (b) { b.addEventListener('click', AGENTS.brancher(pn, b.getAttribute('data-reply'), hooks.toast)); });
+      var parle = function (attr, vide, envoi, dit) {
+        each('[' + attr + ']', function (b) {
+          b.addEventListener('click', function () {
+            var aid = b.getAttribute(attr), k = 'dire-' + aid, t = val(k);
+            if (!t) { hooks.toast(vide); var e = q('[data-keep="' + k + '"]'); if (e) e.focus(); return; }
+            act(envoi(aid, t), function (r) { clear(k); o.dirty = true; hooks.toast(dit(memberName(aid), r)); });
+          });
+        });
+      };
+      parle('data-ask', 'Écrivez d’abord votre question', AP.questionner, function (n) { return n + ' va répondre dans son fil'; });
+      parle('data-fixnow', 'Écrivez d’abord ce qu’il faut corriger', AP.recadrer, function (n, r) { return r && r.differe ? 'Message gardé : ' + n + ' le lira à la reprise' : n + ' reprend avec votre correction'; });
+      each('[data-kick]', function (b) {
         b.addEventListener('click', function () {
-          var aid = b.getAttribute('data-reply'), k = 'rep-' + aid;
-          if (!val(k)) { hooks.toast('Écrivez d’abord votre réponse'); var e = q('[data-keep="' + k + '"]'); if (e) e.focus(); return; }
-          act(AP.repondre(aid, val(k)), function (r) { clear(k); hooks.toast(r && r.differe ? 'Réponse gardée : elle partira au démarrage' : 'Réponse envoyée à ' + memberName(aid)); });
+          var aid = b.getAttribute('data-kick');
+          if (confirme.aid === aid && Date.now() < confirme.fin) { confirme.aid = ''; act(AP.recadrer(aid, ''), function () { hooks.toast(memberName(aid) + ' est relancé'); }); }
+          else { confirme = { aid: aid, fin: Date.now() + 6000 }; setTimeout(function () { o.dirty = true; }, 6100); }
+          o.dirty = true;
         });
       });
       if (qq('[data-studio]')) qq('[data-studio]').addEventListener('click', function () { act(AP.choisirStudio()); });
@@ -896,7 +934,7 @@ var OFFICE = (function () {
       });
       each('[data-open]', function (b) { if (b.tagName === 'BUTTON') b.addEventListener('click', function () { act(AP.ouvrir(b.getAttribute('data-open'))); }); });
     }
-    var seenSub = null;
+    var seenSub = null, confirme = { aid: '', fin: 0 }; // confirme : relance à confirmer d'un second clic
     return {
       draw: function (t) {
         v.draw(t);

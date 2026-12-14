@@ -37,14 +37,25 @@ const REPRISE = Math.round(Date.now() / 1000) + 7200;
 out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: REPRISE, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.26, resetsAt: REPRISE, status: 'allowed' }, seven_day: { utilization: 0.11, resetsAt: REPRISE + 300000, status: 'allowed' } } } });
 
 const DOSSIER = 'productions/2026-12-13_test';
+// Copie d'une session (question de l'humain) : une réponse, rien d'autre.
+const copie = args.indexOf('--fork-session') >= 0;
+async function repondre(texte) {
+  await attendre(PAS);
+  const ko = /SANS REPONSE/.test(texte);
+  out({ type: 'result', subtype: ko ? 'error_during_execution' : 'success', is_error: ko, session_id: 'copie', result: ko ? '' : 'Réponse de la copie de ' + reprise,
+    usage: { input_tokens: 2, cache_creation_input_tokens: 198, cache_read_input_tokens: 7000, output_tokens: 100 } });
+}
 async function tour(texte) {
+  if (copie) return repondre(texte);
   const valide = /ACCORDÉE/.test(texte), corrections = /REFUSÉE/.test(texte), suite = /Reprends/.test(texte);
   outil('mcp__planetes__journal', { message: role + ' lit sa consigne' });
   await attendre(PAS);
   if (role === 'Plume') {
     if (valide) { outil('Edit', { file_path: DOSSIER + '/script.md' }); outil('mcp__planetes__livrer', { fichiers: [DOSSIER + '/script.md', DOSSIER + '/sources.md'] }); }
-    else {
-      outil('WebSearch', { query: 'sujet de test' }); await attendre(PAS);
+    else if (/DOUTE/.test(texte)) {
+      outil('mcp__planetes__poser_question', { questions: [{ question: 'Quelle durée ?', pourquoi: 'Le format change le script.', choix: ['30 à 45 s', '61 s et plus'] }, { question: 'Une seule vidéo ou une série ?', choix: ['Une seule', 'Une série'] }] });
+    } else {
+      outil('WebSearch', { query: 'sujet de test' }); await attendre(/LENT/.test(texte) ? 60000 : PAS);
       outil('Write', { file_path: DOSSIER + '/script.md' }); await attendre(PAS);
       outil('mcp__planetes__demander_validation', { etape: 1, dossier: DOSSIER, titre: 'Vidéo de test', resume: corrections ? 'Corrigé.' : 'Premier jet.' });
     }

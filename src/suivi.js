@@ -58,6 +58,7 @@ var SUIVI = (function () {
   }
 
   // ---------- Alertes ----------
+  // Une question d'agent s'affiche avec ses réponses à cliquer : on y répond sans quitter l'écran.
   var vus = null, liste = [], limiteVue = false;
   function probleme(a) { return a.statut === 'erreur' ? 'erreur|' + a.erreur : a.statut === 'bloque' ? 'bloque|' + a.blocage : ''; }
   function surveiller(s) {
@@ -69,7 +70,7 @@ var SUIVI = (function () {
       vus[id] = p;
       liste = liste.filter(function (x) { return x.id !== id; });
       // Au lancement, les soucis déjà connus restent dans le tableau de bord. Inutile aussi d'alerter sur l'agent qu'on regarde.
-      if (p && !premier && !QG.voit(id)) liste.push({ id: id, titre: NOMS[id] + (p.indexOf('erreur') === 0 ? ' a rencontré une erreur' : ' attend votre réponse'), texte: p.slice(p.indexOf('|') + 1) });
+      if (p && !premier && !QG.voit(id)) liste.push({ id: id, titre: NOMS[id] + (p.indexOf('erreur') === 0 ? ' a rencontré une erreur' : (s.agents[id].questions || []).length ? ' a une question' : ' attend votre réponse'), reponse: s.agents[id].statut === 'bloque', texte: p.slice(p.indexOf('|') + 1) });
     });
     if (!dort.length) { limiteVue = false; liste = liste.filter(function (x) { return !x.limite; }); }
     else if (!limiteVue) {
@@ -82,10 +83,24 @@ var SUIVI = (function () {
     var on = liste.length > 0 && QG.reel();
     alerte.hidden = !on;
     if (!on) return;
+    var ag = AGENTS.snap().agents;
     var h = liste.map(function (x) {
-      return '<div class="al-l"><b>' + esc(x.titre) + '</b><p>' + esc(court(x.texte, 260)) + '</p><button class="btn primary mini" data-aller="' + x.id + '">Mener à ' + NOMS[x.id] + '</button></div>';
+      var a = ag[x.id];
+      if (x.reponse) return '<div class="al-l"><b class="al-t">' + esc(x.titre) + '</b>' + ((a.questions || []).length ? (a.tache ? '<p>Pour « ' + esc(court(a.tache.titre || a.tache.sujet, 80)) + ' »</p>' : '') : '<p>' + esc(court(x.texte, 600)) + '</p>') + AGENTS.formulaire(x.id, a, NOMS[x.id], 'al') +
+        '<div class="al-b"><button class="btn primary mini" data-envoi="' + x.id + '">Envoyer</button><button class="linkbtn sm" data-aller="' + x.id + '">Mener à ' + NOMS[x.id] + '</button></div></div>';
+      return '<div class="al-l"><b class="al-t">' + esc(x.titre) + '</b><p>' + esc(court(x.texte, 260)) + '</p><button class="btn primary mini" data-aller="' + x.id + '">Mener à ' + NOMS[x.id] + '</button></div>';
     }).join('') + '<button class="linkbtn sm" data-tard>Plus tard</button>';
-    if (put(alerte, h)) { boutons(alerte); alerte.querySelector('[data-tard]').addEventListener('click', fermer); }
+    // Une autre alerte qui arrive ne fait pas perdre la place dans le champ où l'on écrit.
+    var fe = document.activeElement, fid = fe && alerte.contains(fe) ? fe.id : '', pos = fid ? fe.selectionStart : 0;
+    if (put(alerte, h)) {
+      boutons(alerte); alerte.querySelector('[data-tard]').addEventListener('click', fermer);
+      liste.forEach(function (x) {
+        if (!x.reponse) return;
+        var envoyer = AGENTS.brancher(alerte, x.id, APP.toast);
+        alerte.querySelector('[data-envoi="' + x.id + '"]').addEventListener('click', envoyer);
+      });
+      var re = fid && document.getElementById(fid); if (re) { re.focus(); try { re.setSelectionRange(pos, pos); } catch (e) { /* champ sans curseur */ } }
+    }
   }
   function fermer() { liste = []; montrerAlertes(); }
 

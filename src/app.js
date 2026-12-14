@@ -144,7 +144,7 @@
   });
 
   // Mener à un agent depuis n'importe quel écran (métriques, alertes).
-  window.APP = { agent: function (aid) { openOffice(); QG.agent(aid); } };
+  window.APP = { agent: function (aid) { openOffice(); QG.agent(aid); }, toast: function (msg) { toast(msg); } };
 
   var toastTimer = null;
   function toast(msg) {

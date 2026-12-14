@@ -150,6 +150,60 @@ const attendre = async (quoi, f, ms = 15000) => {
   e = await ipc('agents-etat');
   assert.strictEqual(e.agents.plume.statut, 'libre'); assert.strictEqual(e.agents.plume.tache, null);
 
+  // ----- Parler à un agent -----
+  const plume = async () => (await ipc('agents-etat')).agents.plume;
+  for (const i of (await ipc('agents-etat')).idees) await ipc('agents-retirer-idee', i.id);
+  await ipc('agents-production', true);
+  // Question de l'agent : des choix, puis la réponse le fait repartir.
+  await ipc('agents-idee', 'Idée avec DOUTE');
+  await attendre('Plume pose ses questions', async () => (await plume()).statut === 'bloque');
+  let pl = await plume();
+  assert.strictEqual(pl.questions.length, 2); assert.deepStrictEqual(pl.questions[0].choix, ['30 à 45 s', '61 s et plus']);
+  assert.ok(pl.journal.some((l) => l.genre === 'question' && /Quelle durée/.test(l.texte)));
+  assert.ok((await ipc('agents-repondre', 'plume', '61 s et plus')).ok);
+  await attendre('Plume écrit après la réponse', async () => (await plume()).statut === 'attente');
+  assert.strictEqual((await plume()).questions.length, 0);
+  // Question à l'agent pendant qu'il attend : la copie répond, sa session et son état ne changent pas.
+  pl = await plume();
+  const avantQ = pl.tache.mesure.neufs, sessionQ = pl.sessionId;
+  assert.ok((await ipc('agents-questionner', 'plume', 'Pourquoi ce titre ?')).ok);
+  assert.ok(!(await ipc('agents-questionner', 'plume', 'Encore ?')).ok, 'une question à la fois');
+  assert.strictEqual((await plume()).question.texte, 'Pourquoi ce titre ?');
+  await attendre('réponse de la copie', async () => !(await plume()).question);
+  pl = await plume();
+  const rep = pl.journal.filter((l) => l.genre === 'reponse');
+  assert.strictEqual(rep.length, 1); assert.strictEqual(rep[0].texte, 'Réponse de la copie de ' + sessionQ); assert.strictEqual(rep[0].tk, 300);
+  assert.strictEqual(pl.tache.mesure.neufs, avantQ + 300); assert.strictEqual(pl.statut, 'attente'); assert.strictEqual(pl.sessionId, sessionQ);
+  await ipc('agents-questionner', 'plume', 'SANS REPONSE');
+  await attendre('échec de la copie signalé', async () => (await plume()).journal.some((l) => /^Question restée sans réponse/.test(l.texte)));
+  assert.strictEqual((await plume()).statut, 'attente', 'une question ratée ne met pas l’agent en erreur');
+  assert.ok(!(await ipc('agents-recadrer', 'plume', 'x')).ok, 'rien à interrompre pendant une validation');
+  await ipc('agents-arreter', 'plume');
+  // Corriger en plein travail : la même session reprend avec le message, sans passer par une erreur.
+  await ipc('agents-idee', 'Idée LENT');
+  await attendre('Plume en recherche', async () => (await plume()).journal.slice(-1)[0].enCours && !!(await plume()).sessionId);
+  const sessionL = (await plume()).sessionId;
+  assert.ok((await ipc('agents-recadrer', 'plume', 'Plus court')).ok);
+  assert.ok((await ipc('agents-recadrer', 'plume', 'Et plus drôle')).ok, 'deux corrections de suite');
+  await attendre('Plume finit après la correction', async () => (await plume()).statut === 'attente');
+  pl = await plume();
+  assert.strictEqual(pl.sessionId, sessionL); assert.strictEqual(pl.aEnvoyer, '');
+  assert.ok(!pl.journal.some((l) => l.genre === 'erreur'), 'aucune erreur pendant la correction');
+  await ipc('agents-arreter', 'plume');
+  // Relancer, et corriger pendant une pause : le message attend le démarrage.
+  await ipc('agents-idee', 'Autre idée LENT');
+  await attendre('Plume en recherche', async () => (await plume()).journal.slice(-1)[0].enCours && !!(await plume()).sessionId);
+  assert.ok((await ipc('agents-recadrer', 'plume', '')).ok, 'relance');
+  await ipc('agents-production', false); // arrêt pendant la relance : rien n'est perdu
+  pl = await plume();
+  assert.strictEqual(pl.statut, 'pause'); assert.ok(/relancé/.test(pl.aEnvoyer));
+  assert.ok((await ipc('agents-recadrer', 'plume', 'Ajoute une blague')).differe);
+  assert.ok(/relancé[^]*Ajoute une blague/.test((await plume()).aEnvoyer));
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.strictEqual((await plume()).statut, 'pause', 'la relance ne repart pas pendant l’arrêt');
+  await ipc('agents-production', true);
+  await attendre('Plume reprend et finit', async () => (await plume()).statut === 'attente');
+
   quitters.forEach((f) => f());
   console.log('Superviseur : tous les tests passent.');
   console.log('Journal de Raccord :\n  ' + e.agents.raccord.journal.map((l) => l.texte).join('\n  '));

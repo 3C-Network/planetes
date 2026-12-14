@@ -45,6 +45,34 @@ const OUTILS = [
     }
   },
   {
+    name: 'poser_question',
+    description:
+      "Pose à l'humain une à trois questions à choix quand un vrai doute changerait nettement le résultat (style, durée, vidéo seule ou série, angle) " +
+      "et que rien ne le tranche : ni son message, ni la charte, ni le dossier. Regroupe tes questions en un seul appel, une fois par tâche au plus. " +
+      'Après cet appel, termine ton tour : sa réponse arrivera dans un prochain message.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        questions: {
+          type: 'array', minItems: 1, maxItems: 3,
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string', description: 'La question, en une phrase simple, en français.' },
+              pourquoi: { type: 'string', description: 'Ce que ce choix change, en une phrase courte.' },
+              choix: {
+                type: 'array', minItems: 2, maxItems: 4, items: { type: 'string' },
+                description: "Réponses proposées, courtes et distinctes, ta préférée en premier. L'humain peut aussi répondre librement : pas de choix « Autre »."
+              }
+            },
+            required: ['question', 'choix']
+          }
+        }
+      },
+      required: ['questions']
+    }
+  },
+  {
     name: 'signaler_blocage',
     description:
       "Signale à l'humain que tu ne peux pas avancer seul (média indispensable absent, commande refusée, " +
@@ -79,6 +107,7 @@ const REPONSES = {
   demander_validation:
     "Demande transmise à l'humain. Termine maintenant ton tour par un court résumé et ne modifie plus rien : " +
     'sa réponse arrivera dans un prochain message.',
+  poser_question: "Question transmise à l'humain. Termine maintenant ton tour : sa réponse arrivera dans un prochain message.",
   signaler_blocage: "Blocage transmis à l'humain. Termine maintenant ton tour : sa réponse arrivera dans un prochain message.",
   livrer: 'Livraison enregistrée.'
 };

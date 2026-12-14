@@ -28,7 +28,65 @@ var AGENTS = (function () {
     if (s < 600000) return { texte: 'Rassurez-vous, la session de ' + nom + ' est toujours ouverte. ' + t, long: true };
     return { texte: nom + ' n’a rien envoyé depuis ' + duree(s) + '. Sa session est toujours ouverte.', long: true };
   }
+  // ---------- Répondre à un agent ----------
+  // Le même formulaire sert dans la fenêtre d'alerte et dans le panneau de l'agent. Ce qui est choisi ou écrit est gardé
+  // ici tant que la question est la même : on peut fermer la fenêtre et finir sa réponse dans le panneau.
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var brouillons = {};
+  function brouillon(aid, a) {
+    var b = brouillons[aid];
+    if (!b || b.cle !== a.blocage) b = brouillons[aid] = { cle: a.blocage, choix: {}, libre: {} };
+    return b;
+  }
+  function demandes(a) { return (a.questions || []).length ? a.questions : [{ question: '', pourquoi: '', choix: [] }]; }
+  function formulaire(aid, a, nom, ou) {
+    return '<div class="qsts" data-form="' + aid + '">' + demandes(a).map(function (q, i) {
+      var id = ou + '-rep-' + aid + '-' + i, choix = q.choix || [];
+      return '<div class="qst"' + (q.question ? ' role="group" aria-label="' + esc(q.question) + '"' : '') + '>' + (q.question ? '<b>' + esc(q.question) + '</b>' : '') + (q.pourquoi ? '<p>' + esc(q.pourquoi) + '</p>' : '') +
+        (choix.length ? '<div class="choix">' + choix.map(function (c, n) { return '<button type="button" data-q="' + i + '" data-n="' + n + '" aria-pressed="false">' + esc(c) + '</button>'; }).join('') + '</div>' : '') +
+        (choix.length ? '' : '<label class="fl" for="' + id + '">Votre réponse à ' + esc(nom) + '</label>') +
+        '<textarea id="' + id + '" class="field' + (choix.length ? ' court' : '') + '" data-keep="' + id + '" data-libre="' + i + '" rows="' + (choix.length ? 1 : 2) + '"' + (choix.length ? ' placeholder="Autre réponse ou précision" aria-label="Autre réponse ou précision"' : '') + '></textarea></div>';
+    }).join('') + '</div>';
+  }
+  // Rend le formulaire vivant ; renvoie la fonction qui envoie la réponse.
+  function brancher(el, aid, dire, fait) {
+    var f = el.querySelector('[data-form="' + aid + '"]'); if (!f) return function () {};
+    function a() { return snap.agents[aid]; }
+    function peindre() {
+      var b = brouillon(aid, a());
+      Array.prototype.forEach.call(f.querySelectorAll('[data-q]'), function (x) { x.setAttribute('aria-pressed', String(b.choix[x.getAttribute('data-q')] === Number(x.getAttribute('data-n')))); });
+    }
+    Array.prototype.forEach.call(f.querySelectorAll('[data-q]'), function (x) {
+      x.addEventListener('click', function () {
+        var b = brouillon(aid, a()), q = x.getAttribute('data-q'), n = Number(x.getAttribute('data-n'));
+        if (b.choix[q] === n) delete b.choix[q]; else b.choix[q] = n;
+        peindre();
+      });
+    });
+    Array.prototype.forEach.call(f.querySelectorAll('[data-libre]'), function (t) {
+      t.value = brouillon(aid, a()).libre[t.getAttribute('data-libre')] || '';
+      t.addEventListener('input', function () { brouillon(aid, a()).libre[t.getAttribute('data-libre')] = t.value; });
+    });
+    peindre();
+    return function () {
+      var b = brouillon(aid, a()), qs = demandes(a()), manque = -1;
+      var l = qs.map(function (q, i) {
+        var c = b.choix[i] != null ? q.choix[b.choix[i]] : '', libre = (b.libre[i] || '').trim();
+        if (!c && !libre && manque < 0) manque = i;
+        var r = c && libre ? c + ' (précision : ' + libre + ')' : c || libre;
+        return qs.length > 1 ? '« ' + q.question + ' » ' + r : r;
+      });
+      if (manque >= 0) { dire(qs.length > 1 ? 'Répondez à chaque question' : 'Choisissez ou écrivez d’abord votre réponse'); var t = f.querySelector('[data-libre="' + manque + '"]'); if (t) t.focus(); return; }
+      api.repondre(aid, l.join('\n')).then(function (r) {
+        if (r && r.ok === false) return dire(r.erreur || 'La réponse n’est pas partie');
+        delete brouillons[aid];
+        dire(r && r.differe ? 'Réponse gardée : elle partira au démarrage' : 'Réponse envoyée');
+        if (fait) fait();
+      }).catch(function (e) { dire('Erreur : ' + e.message); });
+    };
+  }
   return {
+    formulaire: formulaire, brancher: brancher,
     nb: nb, duree: duree, heure: heure, nouvelles: nouvelles,
     // Mesures d'une tâche en une ligne.
     mesure: function (m) { return nb(m.neufs) + ' tokens · ' + (m.actions || 0) + ' action' + (m.actions > 1 ? 's' : '') + ' · ' + duree(m.ms) + ' de travail'; },

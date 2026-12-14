@@ -97,6 +97,17 @@ cache à chaque réponse ; il est indiqué à part. Après 1 min 30 sans nouvell
 limite est atteinte ; son bouton mène à l'agent. Sur « Action refusée par les garde-fous », le « i » montre l'action
 demandée et la raison du refus.
 
+**Parler à un agent** (en bas de son fil) :
+
+- **Poser la question** : il répond sans s'arrêter. C'est une copie de sa session qui répond : elle peut lire, jamais modifier.
+  Chaque question consomme quelques tokens ; l'agent lui-même n'en garde pas la trace.
+- **Corriger** : coupe l'action en cours, puis l'agent reprend la même session avec votre message. En pause ou à la limite,
+  le message l'attend et part à la reprise.
+- **Relancer** : même chose sans message, pour un agent qui semble planté (à confirmer d'un second clic).
+
+Quand un agent hésite sur un choix important (durée, série, angle…), il pose une à trois questions : la fenêtre d'alerte
+propose des réponses à cliquer et un champ libre, et l'agent reprend dès la réponse envoyée.
+
 Les agents sont de vraies sessions Claude Code, sur l'abonnement de la personne devant le PC (`claude` doit être
 installé et connecté). Aucune notification Windows : tout se suit dans l'appli.
 
@@ -112,7 +123,7 @@ Sans configuration, l'appli tourne en **mode démo**. Une fois `src/config.js` r
 
 | Commande | Rôle |
 | --- | --- |
-| `npm test` | Teste le superviseur (file d'idées, Démarrer / Arrêter, reprise) avec un faux `claude`, sans abonnement |
+| `npm test` | Teste le superviseur (file d'idées, Démarrer / Arrêter, reprise, questions, corrections) avec un faux `claude`, sans abonnement |
 | `npx electron dev/capture.js <scenario.json>` | Captures d'écran d'un scénario (voir l'en-tête du fichier) ; `"agents": true` branche le vrai superviseur sur le faux `claude` |
 | ouvrir `dev/demo.html` | Démo sans Supabase |
 | ouvrir `dev/qg-fake.html` | Présence à plusieurs onglets avec un faux Supabase (`pierre@demo.test`, `membre2@demo.test`, `membre3@demo.test`) |
@@ -124,7 +135,7 @@ Sans configuration, l'appli tourne en **mode démo**. Une fois `src/config.js` r
 | `main.js` | Fenêtre Electron, mises à jour, notifications refusées |
 | `preload.js` | Pont minimal page ↔ programme : version, mises à jour, agents |
 | `agents/supervisor.js` | Lance et pilote les sessions Claude Code, production, file d'idées |
-| `mcp/planetes-mcp.js` | Outils des agents : journal, demander_validation, signaler_blocage, livrer |
+| `mcp/planetes-mcp.js` | Outils des agents : journal, demander_validation, poser_question, signaler_blocage, livrer |
 | `src/vox.js` | Moteur de cubes isométriques (CSS), tri de profondeur |
 | `src/camera.js` | Déplacement et zoom des grands plans |
 | `src/team.js` | Personnages, usine sur deux étages, extérieur de l'usine |
