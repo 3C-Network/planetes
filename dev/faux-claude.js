@@ -13,10 +13,28 @@ const reprise = args.indexOf('--resume') >= 0 ? args[args.indexOf('--resume') + 
 const session = reprise || 'faux-' + role + '-' + Date.now().toString(36);
 const PAS = Number(process.env.FAUX_CLAUDE_PAS || 150);
 const out = (e) => process.stdout.write(JSON.stringify(e) + '\n');
-const outil = (name, input) => out({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } });
-const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+// Comme le vrai : chaque réponse annonce ses tokens au début (compte partiel) et à la fin (compte exact),
+// et chaque action reçoit son résultat plus tard.
+let num = 0, enAttente = [];
+const TOKENS = { input_tokens: 2, cache_creation_input_tokens: 898, cache_read_input_tokens: 5000 };
+function outil(name, input, refus) {
+  num += 1;
+  const rep = 'msg-' + process.pid + '-' + num, id = 'outil-' + process.pid + '-' + num;
+  out({ type: 'stream_event', event: { type: 'message_start', message: { id: rep, usage: Object.assign({ output_tokens: 3 }, TOKENS) } } });
+  out({ type: 'assistant', message: { id: rep, usage: Object.assign({ output_tokens: 3 }, TOKENS), content: [{ type: 'tool_use', id, name, input }] } });
+  if (refus) out({ type: 'system', subtype: 'permission_denied', tool_name: name, tool_use_id: id, decision_reason: refus, message: refus });
+  out({ type: 'stream_event', event: { type: 'message_delta', usage: Object.assign({ output_tokens: 100 }, TOKENS) } });
+  enAttente.push({ id, refus });
+}
+function resultats() {
+  for (const { id, refus } of enAttente) out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: refus || 'ok', is_error: !!refus }] } });
+  enAttente = [];
+}
+const attendre = (ms) => new Promise((r) => setTimeout(() => { resultats(); r(); }, ms));
 
 out({ type: 'system', subtype: 'init', session_id: session, mcp_servers: [{ name: 'planetes', status: 'connected' }] });
+const REPRISE = Math.round(Date.now() / 1000) + 7200;
+out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: REPRISE, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.26, resetsAt: REPRISE, status: 'allowed' }, seven_day: { utilization: 0.11, resetsAt: REPRISE + 300000, status: 'allowed' } } } });
 
 const DOSSIER = 'productions/2026-12-13_test';
 async function tour(texte) {
@@ -53,7 +71,7 @@ async function tour(texte) {
     outil('Write', { file_path: DOSSIER + '/rendus/relecture.en.md' }); await attendre(PAS);
     outil('mcp__planetes__livrer', { dossier: DOSSIER, fichiers: ['rendus/relecture.en.md'], note: 'À corriger : 2 points.' });
   } else {
-    if (role === 'Écho') { outil('Bash', { command: 'npm --prefix studio run voix -- ' + DOSSIER + ' en' }); await attendre(PAS); outil('Bash', { command: 'npm --prefix studio run aligner -- ' + DOSSIER + ' fr' }); }
+    if (role === 'Écho') { outil('Bash', { command: 'curl https://exemple.test/voix.mp3' }, 'This command requires approval'); await attendre(PAS); outil('Bash', { command: 'npm --prefix studio run voix -- ' + DOSSIER + ' en' }); await attendre(PAS); outil('Bash', { command: 'npm --prefix studio run aligner -- ' + DOSSIER + ' fr' }); }
     else outil('Write', { file_path: DOSSIER + '/publication.md' });
     await attendre(PAS);
     outil('mcp__planetes__livrer', { fichiers: ['fait.txt'] });

@@ -24,13 +24,14 @@ const path = require('path');
 
 const ETAT_FICHIER = () => path.join(app.getPath('userData'), 'agents.json');
 const STUDIO_DEFAUT = 'C:\\Planetes\\studio';
-const JOURNAL_MAX = 300;
+const JOURNAL_MAX = 600;
 
 let win = null;
 let reglages = { studioDir: '', owner: '', production: 'arret' };
 let idees = []; // { id, sujet, ajouteA } : sujets à confier à Plume, dans l'ordre
 let pret = { verifie: false, installe: false, connecte: false, offre: '', version: '', studioOk: false, erreur: '' };
-let quota = null; // dernières fenêtres de limite envoyées par Claude Code
+let quota = null; // dernières fenêtres de limite envoyées par Claude Code (gardées d'un lancement à l'autre)
+let jour = { date: '' }; // mesures du jour, tous agents confondus
 const ORDRE = ['plume', 'echo', 'bobine', 'raccord', 'loupe', 'buzz'];
 // Qui reçoit le dossier quand un agent livre. Raccord livre deux fois : ses aperçus (→ Loupe), puis la vidéo finale (→ Buzz).
 function suivant(id, t) {
@@ -213,6 +214,8 @@ function charger() {
     const s = JSON.parse(fs.readFileSync(ETAT_FICHIER(), 'utf8'));
     reglages = Object.assign(reglages, s.reglages || {});
     if (Array.isArray(s.idees)) idees = s.idees.filter((i) => i && i.id && i.sujet);
+    if (s.quota) quota = s.quota;
+    if (s.jour) jour = s.jour;
     for (const id of ORDRE) if (s.agents && s.agents[id]) Object.assign(agents[id], s.agents[id]);
   } catch (e) { /* premier lancement */ }
   if (!reglages.studioDir && fs.existsSync(path.join(STUDIO_DEFAUT, 'AGENTS.md'))) reglages.studioDir = STUDIO_DEFAUT;
@@ -221,6 +224,7 @@ function charger() {
   for (const id of ORDRE) {
     const a = agents[id];
     if (!Array.isArray(a.file)) a.file = [];
+    cloreActions(a);
     if (typeof a.aEnvoyer !== 'string') a.aEnvoyer = '';
     if (typeof a.brief !== 'string') a.brief = '';
     if (a.statut === 'travail' || a.statut === 'interrompu') {
@@ -239,22 +243,77 @@ function enregistrer() {
 }
 function ecrire() {
   clearTimeout(tEnregistre);
-  try { fs.writeFileSync(ETAT_FICHIER(), JSON.stringify({ reglages, idees, agents }, null, 1)); } catch (e) { console.log('[agents] enregistrement : ' + e.message); }
+  try { fs.writeFileSync(ETAT_FICHIER(), JSON.stringify({ reglages, idees, quota, jour, agents }, null, 1)); } catch (e) { console.log('[agents] enregistrement : ' + e.message); }
 }
 function instantane() {
-  return { pret, reglages: { studioDir: reglages.studioDir }, production: reglages.production, idees, quota, agents, ordre: ORDRE };
+  return { pret, reglages: { studioDir: reglages.studioDir }, production: reglages.production, idees, quota, jour: jourCourant(), agents, ordre: ORDRE };
 }
 function diffuser() {
   enregistrer();
+  montrer();
+}
+let montreA = 0;
+function montrer() {
+  montreA = Date.now();
   if (win && !win.isDestroyed()) win.webContents.send('agents-maj', instantane());
 }
 // Le journal garde chaque texte en entier ; l'affichage replie les plus longs (« Voir plus »).
 function journal(id, texte, genre) {
   const a = agents[id];
   a.seq += 1;
-  a.journal.push({ n: a.seq, t: hhmm(), texte: String(texte), genre: genre || 'info' });
+  const l = { n: a.seq, t: hhmm(), texte: String(texte), genre: genre || 'info' };
+  a.journal.push(l);
   if (a.journal.length > JOURNAL_MAX) a.journal.splice(0, a.journal.length - JOURNAL_MAX);
+  return l;
 }
+// Action ordinaire d'un agent. La même répétée d'affilée reste sur une ligne, avec son nombre de fois.
+function action(id, texte) {
+  const a = agents[id], der = a.journal[a.journal.length - 1];
+  if (der && der.genre === 'auto' && der.texte === texte) { der.fois = (der.fois || 1) + 1; return der; }
+  return journal(id, texte, 'auto');
+}
+
+// ---------- Mesures : tokens, actions, temps de travail ----------
+// neufs : ce que Claude lit pour la première fois (entrée et mise en cache) + ce qu'il écrit.
+// cache : le contexte déjà connu, relu à chaque réponse ; il pèse bien moins sur l'abonnement, d'où le compte à part.
+// Chaque agent a les mesures de sa tâche (tache.mesure) ; tache.cumul porte celles des agents passés avant lui.
+function mesureVide() { return { neufs: 0, cache: 0, actions: 0, ms: 0 }; }
+function ajouter(cible, m) { for (const k of Object.keys(m)) cible[k] = (cible[k] || 0) + m[k]; return cible; }
+function jourCourant() {
+  const d = new Date(), date = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  if (jour.date !== date) jour = Object.assign({ date }, mesureVide());
+  return jour;
+}
+function compter(id, m) {
+  const t = agents[id].tache;
+  if (t) ajouter(t.mesure || (t.mesure = mesureVide()), m);
+  ajouter(jourCourant(), m);
+}
+// Une nouvelle de la session : le temps écoulé depuis la précédente est du temps de travail.
+function pointer(id, etat) {
+  const t = Date.now();
+  if (agents[id].statut === 'travail') compter(id, { ms: t - etat.vuA });
+  etat.vuA = agents[id].vuA = t;
+}
+// Tokens d'une réponse de Claude. Ils arrivent en plusieurs fois (le compte final à la fin de la réponse) :
+// on n'ajoute que la différence, puis on partage le total entre les actions lancées par cette réponse.
+function tokens(id, etat, reponse, u) {
+  if (!reponse || !u) return;
+  const r = etat.reponses[reponse] || (etat.reponses[reponse] = { neufs: 0, cache: 0, lignes: [], part: 0 });
+  const neufs = Math.max(r.neufs, (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0));
+  const cache = Math.max(r.cache, u.cache_read_input_tokens || 0);
+  if (neufs > r.neufs || cache > r.cache) compter(id, { neufs: neufs - r.neufs, cache: cache - r.cache });
+  r.neufs = neufs; r.cache = cache;
+  partager(r);
+}
+function partager(r) {
+  if (!r.lignes.length) return;
+  const part = r.neufs / r.lignes.length;
+  // r.lignes peut contenir deux fois la même ligne (action répétée) : chaque passage ajoute sa part.
+  for (const x of r.lignes) { x.ligne.tk = (x.ligne.tk || 0) - x.part + part; x.part = part; if (r.lignes.length > 1) x.ligne.env = true; }
+}
+function cloreActions(a) { for (const l of a.journal || []) if (l.enCours) l.enCours = 0; }
+
 function dansStudio(rel) {
   if (!reglages.studioDir || typeof rel !== 'string') return null;
   const abs = path.resolve(reglages.studioDir, rel);
@@ -351,6 +410,7 @@ function arguments_(id, reprise) {
   const r = ROLES[id];
   const mcp = { mcpServers: { planetes: { command: process.execPath, args: [cheminMcp()], env: { ELECTRON_RUN_AS_NODE: '1' } } } };
   const args = ['-p', '--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose',
+    '--include-partial-messages', // nombre exact de tokens, et des nouvelles pendant les longues réponses
     '--mcp-config', JSON.stringify(mcp), '--strict-mcp-config',
     ...(r.modele ? ['--model', r.modele] : []), // Sonnet pour tous, sauf Raccord : moins de quota consommé
     '--tools', r.outils.join(','),
@@ -367,7 +427,8 @@ function demarrerProcessus(id) {
   const c = commande(arguments_(id, a.sessionId));
   const env = Object.assign({}, process.env, { BASH_DEFAULT_TIMEOUT_MS: '1800000', BASH_MAX_TIMEOUT_MS: '3600000' }, c.env);
   const p = spawn(c.exe, c.args, { cwd: reglages.studioDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  const etat = { p, tampon: '', stderr: '', fini: false };
+  const etat = { p, tampon: '', stderr: '', fini: false, vuA: Date.now(), reponses: {}, reponse: '', outils: {} };
+  a.vuA = etat.vuA;
   procs[id] = etat;
   p.stdout.setEncoding('utf8');
   p.stdout.on('data', (d) => {
@@ -379,7 +440,7 @@ function demarrerProcessus(id) {
       etat.tampon = etat.tampon.slice(i + 1);
       if (!l) continue;
       let e; try { e = JSON.parse(l); } catch (err) { continue; }
-      try { evenement(id, e); } catch (err) { console.log('[agents] événement : ' + err.message); }
+      try { evenement(id, e, etat); } catch (err) { console.log('[agents] événement : ' + err.message); }
     }
   });
   p.stderr.on('data', (d) => { etat.stderr = (etat.stderr + d).slice(-2000); });
@@ -400,6 +461,7 @@ function demarrerProcessus(id) {
 function dire(id, texte) {
   let etat = procs[id];
   if (!etat || etat.fini) etat = demarrerProcessus(id);
+  etat.vuA = agents[id].vuA = Date.now(); // l'attente de votre réponse n'est pas du temps de travail
   etat.p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: texte } }) + '\n');
 }
 function terminerProcessus(id) {
@@ -408,6 +470,7 @@ function terminerProcessus(id) {
   // La session finit son tour et se ferme ; le prochain message en ouvrira une nouvelle (--resume).
   delete procs[id];
   etat.fini = true;
+  cloreActions(agents[id]);
   try { etat.p.stdin.end(); } catch (e) { /* déjà fermé */ }
 }
 function tuer(id) {
@@ -415,18 +478,20 @@ function tuer(id) {
   if (!etat || etat.fini) return;
   delete procs[id];
   etat.fini = true; etat.tue = true;
+  cloreActions(agents[id]);
   if (process.platform === 'win32') execFile('taskkill', ['/pid', String(etat.p.pid), '/T', '/F'], { windowsHide: true }, () => {});
   else etat.p.kill();
 }
 function echec(id, message) {
   const a = agents[id];
   a.statut = 'erreur'; a.erreur = message;
+  cloreActions(a);
   journal(id, message, 'erreur');
   diffuser();
 }
 
 // ---------- La chaîne : un agent livre, le suivant prend le dossier ----------
-function copieTache(t) { return { id: t.id, sujet: t.sujet, titre: t.titre, dossier: t.dossier, phase: t.phase, relu: !!t.relu, note: t.note || '' }; }
+function copieTache(t) { return { id: t.id, sujet: t.sujet, titre: t.titre, dossier: t.dossier, phase: t.phase, relu: !!t.relu, note: t.note || '', cumul: ajouter(ajouter(mesureVide(), t.cumul || {}), t.mesure || {}) }; }
 function transmettre(de) {
   const src = agents[de], vers = src.tache && suivant(de, src.tache);
   if (!vers) return;
@@ -442,7 +507,7 @@ function transmettre(de) {
 function confier(id, tache, brief, ligne) {
   const a = agents[id];
   tuer(id);
-  Object.assign(a, { statut: 'travail', tache: Object.assign(tache, { debutA: Date.now() }), validation: null, blocage: '', sessionId: null, erreur: '', livre: false, dernierTexte: '', brief, aEnvoyer: '' });
+  Object.assign(a, { statut: 'travail', tache: Object.assign(tache, { debutA: Date.now(), mesure: mesureVide() }), validation: null, blocage: '', sessionId: null, erreur: '', livre: false, dernierTexte: '', brief, aEnvoyer: '' });
   journal(id, ligne, 'sujet');
   dire(id, brief);
 }
@@ -475,9 +540,19 @@ function envoyer(id, texte) {
 }
 
 // ---------- Lecture du flux ----------
-function evenement(id, e) {
+function evenement(id, e, etat) {
   const a = agents[id];
+  if (procs[id] === etat) pointer(id, etat);
+  if (e.type === 'stream_event' && e.event) {
+    // Réponse en cours d'écriture : seuls ses tokens nous intéressent ici.
+    const v = e.event;
+    if (v.type === 'message_start' && v.message) { etat.reponse = v.message.id; tokens(id, etat, etat.reponse, v.message.usage); }
+    else if (v.type === 'message_delta') tokens(id, etat, etat.reponse, v.usage);
+    if (Date.now() - montreA > 4000) montrer();
+    return;
+  }
   if (e.type === 'system') {
+    if (e.subtype === 'permission_denied') { refus(id, etat, e.tool_use_id, e.tool_name, e.decision_reason || e.message); return diffuser(); }
     if (e.subtype === 'init') {
       a.sessionId = e.session_id || a.sessionId;
       const m = (e.mcp_servers || []).find((s) => s.name === 'planetes');
@@ -493,8 +568,9 @@ function evenement(id, e) {
     return;
   }
   if (e.type === 'assistant' && e.message && Array.isArray(e.message.content)) {
+    tokens(id, etat, e.message.id, e.message.usage);
     for (const c of e.message.content) {
-      if (c.type === 'tool_use') outil(id, c.name, c.input || {});
+      if (c.type === 'tool_use') lancerOutil(id, etat, e.message.id, c);
       else if (c.type === 'text' && c.text && c.text.trim()) a.dernierTexte = c.text.trim();
     }
     diffuser();
@@ -502,10 +578,13 @@ function evenement(id, e) {
   }
   if (e.type === 'user' && e.message && Array.isArray(e.message.content)) {
     for (const c of e.message.content) {
-      if (c.type === 'tool_result' && c.is_error) {
-        const t = typeof c.content === 'string' ? c.content : JSON.stringify(c.content);
-        if (/permission|denied|refus|haven't granted|requires approval/i.test(t)) journal(id, 'Action refusée par les garde-fous', 'alerte');
-      }
+      if (c.type !== 'tool_result') continue;
+      finirOutil(etat, c.tool_use_id);
+      if (!c.is_error) continue;
+      const t = typeof c.content === 'string' ? c.content : JSON.stringify(c.content);
+      // Les versions récentes de Claude Code disent si l'action a été refusée ; sinon on le lit dans le message.
+      const meta = (e.tool_result_meta || []).find((m) => m && m.id === c.tool_use_id), decision = meta && meta.permission_decision;
+      if (decision ? decision.decision === 'reject' : /permission|denied|refus|haven't granted|requires approval/i.test(t)) refus(id, etat, c.tool_use_id, '', t);
     }
     diffuser();
     return;
@@ -522,6 +601,39 @@ function fichiersAValider(abs, etape) {
       .slice(0, 6).map((x) => 'rendus/' + x.f);
   }
   return fs.readdirSync(abs).filter((f) => /\.(md|json)$/i.test(f)).sort((x, y) => (x === 'script.md' ? -1 : y === 'script.md' ? 1 : x.localeCompare(y)));
+}
+// Une action part : on note quand, et quelle réponse l'a lancée ; à son retour, on connaît sa durée.
+function lancerOutil(id, etat, reponse, c) {
+  const o = etat.outils[c.id] = { nom: c.name, entree: c.input || {}, debutA: Date.now(), ligne: outil(id, c.name, c.input || {}) || null };
+  if (!/^mcp__planetes__/.test(c.name)) compter(id, { actions: 1 });
+  if (!o.ligne) return;
+  const r = etat.reponses[reponse] || (etat.reponses[reponse] = { neufs: 0, cache: 0, lignes: [], part: 0 });
+  r.lignes.push({ ligne: o.ligne, part: 0 });
+  partager(r);
+  if (o.ligne.genre === 'auto') { o.ligne.enCours = (o.ligne.enCours || 0) + 1; o.ligne.debutA = o.debutA; }
+}
+function finirOutil(etat, outilId) {
+  const o = etat.outils[outilId];
+  if (!o || o.fini) return;
+  o.fini = true;
+  if (!o.ligne || o.ligne.genre !== 'auto') return;
+  o.ligne.ms = (o.ligne.ms || 0) + Date.now() - o.debutA;
+  o.ligne.enCours = Math.max(0, (o.ligne.enCours || 0) - 1);
+}
+// Action refusée : on garde ce que l'agent demandait et pourquoi c'est refusé, pour l'afficher au clic.
+function refus(id, etat, outilId, nom, raison) {
+  const o = etat.outils[outilId] || (etat.outils[outilId] = { nom, entree: {} });
+  if (o.refuse) return;
+  o.refuse = true;
+  raison = String(raison || '').trim();
+  const e = o.entree, qui = ROLES[id].nom;
+  journal(id, 'Action refusée par les garde-fous', 'alerte').refus = {
+    outil: { Bash: 'Commande', Read: 'Lecture', Write: 'Écriture', Edit: 'Modification', WebFetch: 'Page web', WebSearch: 'Recherche web' }[o.nom] || o.nom || 'Action',
+    demande: String(e.command || e.file_path || e.url || e.query || e.pattern || (Object.keys(e).length ? JSON.stringify(e) : 'Non précisée')),
+    pourquoi: /\bden(y|ied)\b/i.test(raison) ? 'Une règle de Planètes interdit cette action à ' + qui + '.'
+      : /approval|haven't granted|permission/i.test(raison) ? 'Elle ne fait pas partie des actions autorisées pour ' + qui + ' : Planètes la refuse d’office.' : 'Claude Code a bloqué cette action.',
+    detail: raison
+  };
 }
 function outil(id, nom, entree) {
   const a = agents[id];
@@ -544,18 +656,17 @@ function outil(id, nom, entree) {
     return journal(id, 'Livré : ' + (entree.fichiers || []).map((f) => path.basename(String(f))).join(', '), 'livraison');
   }
   // Actions ordinaires, résumées pour le journal.
-  if (nom === 'WebSearch') return journal(id, 'Recherche web : ' + String(entree.query || ''), 'auto');
-  if (nom === 'WebFetch') { let h = ''; try { h = new URL(entree.url).hostname.replace(/^www\./, ''); } catch (e) { h = 'une page'; } return journal(id, 'Lit ' + h, 'auto'); }
-  if (nom === 'Bash') return journal(id, commandeEnClair(String(entree.command || '')), 'auto');
+  if (nom === 'WebSearch') return action(id, 'Recherche web : ' + String(entree.query || ''));
+  if (nom === 'WebFetch') { let h = ''; try { h = new URL(entree.url).hostname.replace(/^www\./, ''); } catch (e) { h = 'une page'; } return action(id, 'Lit ' + h); }
+  if (nom === 'Bash') return action(id, commandeEnClair(String(entree.command || '')));
   if (nom === 'Write' || nom === 'Edit') {
     const f = relatif(entree.file_path);
     if (a.tache && !a.tache.dossier) { const m = f.match(/^productions\/[^/]+/); if (m) a.tache.dossier = m[0]; }
-    const der = a.journal[a.journal.length - 1];
-    const texte = (nom === 'Write' ? 'Écrit ' : 'Retouche ') + fichierEnClair(f);
-    if (!der || der.texte !== texte) journal(id, texte, 'auto');
-    return;
+    return action(id, (nom === 'Write' ? 'Écrit ' : 'Retouche ') + fichierEnClair(f));
   }
-  if (nom === 'Skill') return journal(id, 'Ouvre la procédure « ' + (entree.skill || entree.name || '?') + ' »', 'auto');
+  if (nom === 'Read') return action(id, 'Lit ' + fichierEnClair(relatif(entree.file_path)));
+  if (nom === 'Glob' || nom === 'Grep') return action(id, 'Cherche dans les fichiers : ' + String(entree.pattern || ''));
+  if (nom === 'Skill') return action(id, 'Ouvre la procédure « ' + (entree.skill || entree.name || '?') + ' »');
 }
 // Le journal parle français, pas terminal : « Génère la voix (FR) » plutôt que la commande npm.
 function commandeEnClair(cmd) {

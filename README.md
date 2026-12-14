@@ -87,6 +87,16 @@ Plume prend les idées une à une ; chaque dossier passe ensuite d'agent en agen
 ce que fait chaque agent en une phrase), puis, en cliquant sur un agent, son fil de discussion.
 Le fil défile à l'intérieur du panneau ; les actions techniques sont regroupées et repliées.
 
+**Métriques** (pastille en haut, sur tous les écrans) : agents au travail, tokens du jour et limite de l'abonnement ;
+un clic la déroule (remise à zéro, actions, temps de travail, détail par agent). Chaque agent au travail porte ses mesures
+au-dessus de lui, et chaque action du fil affiche ses tokens et sa durée. « ≈ » : la réponse de Claude a lancé plusieurs
+actions, ses tokens sont partagés entre elles. Les tokens affichés ne comptent pas le contexte déjà connu, relu depuis le
+cache à chaque réponse ; il est indiqué à part. Après 1 min 30 sans nouvelle d'un agent, l'appli dit ce qui est en cours.
+
+**Alertes** : une fenêtre s'ouvre, sur n'importe quel écran, quand un agent rencontre une erreur, attend une réponse ou que la
+limite est atteinte ; son bouton mène à l'agent. Sur « Action refusée par les garde-fous », le « i » montre l'action
+demandée et la raison du refus.
+
 Les agents sont de vraies sessions Claude Code, sur l'abonnement de la personne devant le PC (`claude` doit être
 installé et connecté). Aucune notification Windows : tout se suit dans l'appli.
 
@@ -120,6 +130,7 @@ Sans configuration, l'appli tourne en **mode démo**. Une fois `src/config.js` r
 | `src/team.js` | Personnages, usine sur deux étages, extérieur de l'usine |
 | `src/office.js` | Simulation d'une usine, son dessin, son panneau |
 | `src/agents.js` | Lien page ↔ superviseur |
+| `src/suivi.js` | Métriques et alertes de mes agents, sur tous les écrans |
 | `src/profil.js` | Couleur et état absent |
 | `src/qg.js` | Campus de la planète Shorts |
 | `src/net.js` | Connexion par e-mail et mot de passe, présence en direct |

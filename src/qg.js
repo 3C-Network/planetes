@@ -468,9 +468,12 @@ var QG = (function () {
     var dt = root.querySelector('[data-detail]'); dt.hidden = true; dt.innerHTML = '';
     lastCards = -1;
   }
+  var bureau = -1; // usine ouverte
+  function mienne() { for (var i = 0; i < sims.length; i++) if (sims[i].me && sims[i].real) return i; return -1; }
+  function visible() { return !!root && !root.classList.contains('hidden'); }
   function openDesk(i) {
     setPop(false);
-    screen = 'detail';
+    screen = 'detail'; bureau = i;
     var el = root.querySelector('[data-detail]');
     el.hidden = false; root.querySelector('[data-qg]').hidden = true;
     el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter');
@@ -516,6 +519,7 @@ var QG = (function () {
     q('[data-beam]').classList.toggle('flow', items.some(function (it) { return it.st === 'up'; }));
     if (t - lastCards > 0.4 || lastCards < 0) { lastCards = t; cards(box); }
   }
+  function jourNeufs() { var s = AGENTS.snap(); return (s && s.jour && s.jour.neufs) || 0; }
   function put(el, html) { if (el._h === html) return false; el._h = html; el.innerHTML = html; return true; }
   function takenColors(i) { return DESKS.filter(function (d, j) { return j !== i && !(isLive() && d.owner.name === 'Place libre'); }).map(function (d) { return d.owner.color.toLowerCase(); }); }
   function cards(box) {
@@ -529,6 +533,7 @@ var QG = (function () {
       var o = sims[i], l = lightOf(o);
       put(q('[data-tag="' + i + '"]'), '<span class="sq" style="background:' + d.owner.color + '"></span><b>' + (o.me ? 'Mon usine' : 'Usine de ' + esc(d.owner.name)) + '</b>' +
         '<span class="pill ' + l + '">' + (l === 'on' ? 'En ligne' : l === 'afk' ? 'Absent' : 'Hors ligne') + '</span>' +
+        (o.real && o.online && o.counts().work ? '<span class="tk">' + o.counts().work + ' au travail · ' + AGENTS.nb(jourNeufs()) + ' tokens</span>' : '') +
         (o.online ? '<span class="run ' + (o.running ? 'on' : '') + '" title="Production ' + (o.running ? 'en marche' : 'à l’arrêt') + '"></span>' : ''));
     });
     var ppl = people(), onl = ppl.filter(function (p) { return p.online; }).length;
@@ -590,6 +595,11 @@ var QG = (function () {
     mount: mount,
     people: people,
     open: function (i) { openDesk(i); },
+    // Mes agents réels (src/suivi.js) : sont-ils là, les regarde-t-on, mener à l'un d'eux.
+    reel: function () { return mienne() >= 0; },
+    dansUsine: function () { return visible() && screen === 'detail'; },
+    voit: function (aid) { return visible() && screen === 'detail' && bureau === mienne() && !!det && det.voit(aid); },
+    agent: function (aid) { var i = mienne(); if (i < 0 || !root) return; if (screen !== 'detail' || bureau !== i) openDesk(i); det.agent(aid); },
     escape: function () { if (setPop(false)) return true; if (screen === 'detail') { if (det && det.escape()) return true; showQG(); return true; } return false; },
     counts: function () {
       var c = { work: 0, wait: 0, err: 0 };

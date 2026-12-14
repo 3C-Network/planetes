@@ -92,7 +92,13 @@ const attendre = async (quoi, f, ms = 15000) => {
   await attendre('Loupe relit', async () => { const l = (await ipc('agents-etat')).agents.loupe; return l.tache && l.tache.phase === 'relecture'; }, 20000);
   await attendre('Raccord corrige', async () => { const r = (await ipc('agents-etat')).agents.raccord; return r.tache && r.tache.phase === 'corrections' && r.tache.relu; }, 20000);
   await attendre('Raccord demande la validation 2', async () => (await ipc('agents-etat')).agents.raccord.statut === 'attente', 20000);
+  // Le temps passé à attendre la validation n'est pas du temps de travail.
+  const avant = (await ipc('agents-etat')).agents.raccord.tache.mesure.ms;
+  await new Promise((r) => setTimeout(r, 3000));
   assert.ok((await ipc('agents-valider', 'raccord', 'ok', 'Parfait')).ok);
+  await attendre('Raccord repart', async () => /Rend la vidéo finale/.test(JSON.stringify((await ipc('agents-etat')).agents.raccord.journal)));
+  const apres = (await ipc('agents-etat')).agents.raccord.tache.mesure.ms;
+  assert.ok(apres - avant < 2500, 'attente comptée comme du travail : ' + (apres - avant) + ' ms');
   e = await ipc('agents-etat');
   assert.strictEqual(e.agents.raccord.tache.phase, 'rendu-final');
   await attendre('Buzz livre', async () => { const a = (await ipc('agents-etat')).agents.buzz; return a.statut === 'libre' && a.tache && a.tache.etat === 'valide'; }, 20000);
@@ -108,6 +114,20 @@ const attendre = async (quoi, f, ms = 15000) => {
   assert.ok(lignes.includes('Regarde une vidéo source en planche d’images'), 'planche source en clair');
   assert.ok(lignes.includes('Écrit la liste des médias'), 'medias.md en clair');
   assert.ok(!lignes.some((l) => /npm/.test(l)), 'aucune commande npm');
+
+  // Mesures : 1 000 tokens neufs par réponse dans le faux flux (2 + 898 + 100), jamais comptés deux fois.
+  const echo = e.agents.echo, lus = echo.journal.filter((l) => l.genre === 'auto');
+  assert.ok(lus.length >= 3 && lus.every((l) => Math.round(l.tk) === 1000 && l.ms > 0 && !l.enCours), 'tokens et durée par action : ' + JSON.stringify(lus));
+  assert.strictEqual(echo.tache.mesure.neufs % 1000, 0); assert.strictEqual(echo.tache.mesure.cache, echo.tache.mesure.neufs * 5);
+  assert.ok(echo.tache.mesure.actions >= 3 && echo.tache.mesure.ms > 0, 'actions et temps de travail');
+  assert.ok(e.agents.buzz.tache.cumul.neufs > echo.tache.mesure.neufs, 'le dossier porte les tokens des agents précédents');
+  assert.ok(e.jour.neufs >= e.agents.buzz.tache.cumul.neufs, 'total du jour');
+  assert.strictEqual(e.quota.fenetres.five_hour.utilization, 0.26);
+  assert.ok(echo.vuA > 0, 'dernière nouvelle');
+  // Action refusée : une seule ligne, avec la demande et la raison.
+  const refusees = echo.journal.filter((l) => l.refus);
+  assert.ok(refusees.length >= 1 && refusees.length === echo.journal.filter((l) => /refusée/.test(l.texte)).length, 'un refus, une ligne');
+  assert.ok(/^curl /.test(refusees[0].refus.demande) && /Écho/.test(refusees[0].refus.pourquoi) && refusees[0].refus.detail === 'This command requires approval', JSON.stringify(refusees[0].refus));
 
   // Textes longs : rien n'est coupé, ni dans le fil, ni dans ce que reçoit l'agent.
   const long = 'Première ligne\n' + 'mot '.repeat(1500) + 'FIN';

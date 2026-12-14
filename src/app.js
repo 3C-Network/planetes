@@ -137,10 +137,14 @@
   }
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
+    if (window.SUIVI && SUIVI.escape()) return;
     if (where === 'home') return;
     if (QG.escape()) return;
     closeOffice();
   });
+
+  // Mener à un agent depuis n'importe quel écran (métriques, alertes).
+  window.APP = { agent: function (aid) { openOffice(); QG.agent(aid); } };
 
   var toastTimer = null;
   function toast(msg) {

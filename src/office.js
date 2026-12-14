@@ -351,6 +351,7 @@ var OFFICE = (function () {
         if (!p) { p = makeProd(intitule(t), st); p.id = 'real-' + tid; p.real = true; p.since = t.debutA || Date.now(); }
         p.title = intitule(t) || p.title; p.dossier = t.dossier || p.dossier || '';
         p.final = st === 'montage' && t.phase === 'rendu-final';
+        p.tokens = ((t.cumul && t.cumul.neufs) || 0) + ((t.mesure && t.mesure.neufs) || 0);
         if (st === 'review1' || st === 'review2') { p.validAgent = st === 'review1' ? 'plume' : 'raccord'; p.valid = (ags[p.validAgent] && ags[p.validAgent].validation) || null; }
         else { p.validAgent = null; p.valid = null; }
         if (p.rs === undefined) {
@@ -447,7 +448,7 @@ var OFFICE = (function () {
       box.innerHTML = h;
       q = function (s) { return box.querySelector(s); };
       mem = q('[data-members]'); over = q('[data-over]'); hits = q('[data-hits]');
-      els = { members: {}, hits: {}, bubbles: {} }; sigs = {};
+      els = { members: {}, hits: {}, bubbles: {}, compteurs: {} }; sigs = {};
       var sb = k.screenBox([[1.4, 0.1, 0], [5.8, 1.1, 0], [1.4, 1.1, 4.0], [5.8, 0.1, 4.0], [5.8, 1.1, 0]], 0);
       hits.insertAdjacentHTML('beforeend', '<button class="hit f0" data-shelfhit aria-label="Validations en attente" style="pointer-events:auto;border-radius:12px;left:' + (sb[0] - 6) + 'px;top:' + (sb[1] - 6) + 'px;width:' + (sb[2] - sb[0] + 12) + 'px;height:' + (sb[3] - sb[1] + 12) + 'px"><span class="tip paper">Validations en attente</span></button>');
       var bb = k.screenBox([[6.15, 15.0, 1.4], [6.4, 19.0, 1.4], [6.15, 15.0, 3.8], [6.4, 19.0, 3.8]], 0);
@@ -465,6 +466,7 @@ var OFFICE = (function () {
         b.addEventListener('click', function () { if (opt.onMember) opt.onMember(id); });
         hits.appendChild(b); els.hits[id] = b;
         var bu = document.createElement('div'); bu.className = 'bubble'; over.appendChild(bu); els.bubbles[id] = bu;
+        var co = document.createElement('div'); co.className = 'compteur'; over.appendChild(co); els.compteurs[id] = co;
       });
     }
     var sel = null, lastBoard = null, lastArch = null;
@@ -520,12 +522,18 @@ var OFFICE = (function () {
         if (hb.className !== 'ag ' + fc) hb.className = 'ag ' + fc;
         hb.style.left = (left + b[0] - 4).toFixed(0) + 'px'; hb.style.top = (top + b[1] - 4).toFixed(0) + 'px';
         hb.style.width = (b[2] - b[0] + 8).toFixed(0) + 'px'; hb.style.height = (b[3] - b[1] + 8).toFixed(0) + 'px';
-        var tip = m.def.name + ' · ' + (asleep ? 'Usine éteinte' : m.activity);
+        // Agent réel au travail : ses mesures au-dessus de sa tête et dans l'infobulle.
+        var ra = o.real && !asleep && o.realAg[AGENT_OF[id]], me = ra && ra.statut === 'travail' && ra.tache && ra.tache.mesure;
+        var tip = m.def.name + ' · ' + (asleep ? 'Usine éteinte' : me ? AGT[AGENT_OF[id]].verb + ' · ' + AGENTS.mesure(me) : m.activity);
         if (hb.firstChild.textContent !== tip) hb.firstChild.textContent = tip;
         var bu = els.bubbles[id];
         bu.style.left = (left + pr.head[0]).toFixed(0) + 'px'; bu.style.top = (top + pr.head[1]).toFixed(0) + 'px';
         var bc = 'bubble ' + fc + (asleep || vis === 'sleep' ? ' on zz' : m.state === 'wait' ? ' on bang' : vis === 'work' ? ' on' : '');
         if (bu.className !== bc) bu.className = bc;
+        var co = els.compteurs[id], ct = me ? AGENTS.nb(me.neufs) + ' · ' + AGENTS.duree(me.ms) : '', cc = 'compteur ' + fc + (me ? ' on' : '');
+        if (co.textContent !== ct) co.textContent = ct;
+        if (co.className !== cc) co.className = cc;
+        co.style.left = bu.style.left; co.style.top = bu.style.top;
       });
       // Entre personnages qui se recouvrent à l'écran : celui de devant est dessiné au-dessus.
       ids.filter(function (id) { return pos[id].f >= 0; }).sort(function (a, b) { return (pos[a].x + pos[a].y) - (pos[b].x + pos[b].y); }).forEach(function (id, i, l) {
@@ -654,6 +662,20 @@ var OFFICE = (function () {
       var ib = el.querySelector('[data-ideasbtn]'); if (ib) ib.addEventListener('click', function () { setUi({ mode: 'ideas' }); });
     }
 
+    // Tokens et durée d'une action ou d'un groupe. « ≈ » : réponse partagée entre plusieurs actions.
+    function mesures(l) {
+      var tk = 0, ms = 0, env = false, cours = false;
+      l.forEach(function (a) { var x = a.l || {}; tk += x.tk || 0; ms += x.ms || 0; env = env || x.env; cours = cours || x.enCours; });
+      if (!tk && !ms && !cours) return '';
+      return '<em class="mes" title="Tokens lus pour la première fois ou écrits, et durée">' + (tk ? (env && l.length === 1 ? '≈ ' : '') + AGENTS.nb(tk) + ' tk' : '') + (cours ? (tk ? ' · ' : '') + 'en cours' : ms ? (tk ? ' · ' : '') + (ms < 1000 ? '< 1 s' : AGENTS.duree(ms)) : '') + '</em>';
+    }
+    // Action refusée : ce que l'agent demandait et pourquoi, au clic sur « i ».
+    function refusee(it, cls) {
+      var r = it.l.refus;
+      return '<div class="msg them k-alerte' + cls + '"><details class="b refus" data-open="refus-' + it.key + '"><summary><span>' + esc(it.msg) + '</span><span class="info" title="Voir ce qui a été refusé">i</span></summary>' +
+        '<dl><dt>' + esc(r.outil) + ' demandée</dt><dd class="brut">' + esc(r.demande) + '</dd><dt>Pourquoi ce refus</dt><dd>' + esc(r.pourquoi) + '</dd>' + (r.detail ? '<dt>Message de Claude Code</dt><dd>' + esc(r.detail) + '</dd>' : '') + '</dl></details><time>' + it.t + '</time></div>';
+    }
+
     // Texte long : le début, puis « Voir plus » pour le lire en entier. Le panneau garde les plis ouverts (data-open).
     function pli(cle, texte) {
       texte = String(texte);
@@ -667,17 +689,17 @@ var OFFICE = (function () {
     function thread(m) {
       var items = [];
       if (real() && !m.def.biblio) {
-        (ag(AGENT_OF[m.id]).journal || []).forEach(function (l) { items.push({ key: 'n' + l.n, t: l.t, kind: l.genre || 'info', msg: l.texte }); });
+        (ag(AGENT_OF[m.id]).journal || []).forEach(function (l) { items.push({ key: 'n' + l.n, t: l.t, kind: l.genre || 'info', msg: l.texte + (l.fois > 1 ? ' (' + l.fois + ' fois)' : ''), l: l }); });
       } else {
         o.logs.forEach(function (l) { if (l.who === m.def.name || (l.kind === 'humain' && l.prod && involves(m, l.prod))) items.push({ key: 's' + l.id, t: l.t, kind: l.kind || 'journal', msg: l.msg }); });
       }
-      items = items.slice(-120);
+      items = items.slice(-240);
       var out = [], acts = [];
       function flush() {
         if (!acts.length) return;
         var k0 = acts[0].key, lastA = acts[acts.length - 1];
-        out.push('<details class="acts' + (seen[k0] ? '' : ' new') + '" data-open="' + k0 + '"><summary><span class="gear"></span>' + acts.length + ' action' + (acts.length > 1 ? 's' : '') + ' · ' + esc(court(lastA.msg, 160)) + '</summary>' +
-          acts.map(function (a) { return '<div class="act-l"><b>' + a.t + '</b><span>' + pli(a.key, a.msg) + '</span></div>'; }).join('') + '</details>');
+        out.push('<details class="acts' + (seen[k0] ? '' : ' new') + '" data-open="' + k0 + '"><summary><span class="gear"></span><span class="sum-t">' + acts.length + ' action' + (acts.length > 1 ? 's' : '') + ' · ' + esc(court(lastA.msg, 160)) + '</span>' + mesures(acts) + '</summary>' +
+          acts.map(function (a) { return '<div class="act-l"><b>' + a.t + '</b><span>' + pli(a.key, a.msg) + '</span>' + mesures([a]) + '</div>'; }).join('') + '</details>');
         acts.forEach(function (a) { seen[a.key] = 1; });
         acts = [];
       }
@@ -686,7 +708,8 @@ var OFFICE = (function () {
         flush();
         var isNew = !seen[it.key]; seen[it.key] = 1;
         var cls = isNew ? ' new' : '';
-        if (it.kind === 'humain') out.push('<div class="msg me' + cls + '"><div class="b">' + pli(it.key, it.msg) + '</div><time>' + it.t + ' · vous</time></div>');
+        if (it.l && it.l.refus) out.push(refusee(it, cls));
+        else if (it.kind === 'humain') out.push('<div class="msg me' + cls + '"><div class="b">' + pli(it.key, it.msg) + '</div><time>' + it.t + ' · vous</time></div>');
         else if (it.kind === 'sujet') out.push('<div class="sys' + cls + '"><span>' + pli(it.key, it.msg) + '</span></div>');
         else if (it.kind === 'livraison' || it.kind === 'info') out.push('<div class="note' + cls + '"><span class="ok"></span><span>' + pli(it.key, it.msg) + '</span><time>' + it.t + '</time></div>');
         else out.push('<div class="msg them k-' + esc(it.kind) + cls + '"><div class="b">' + (it.kind === 'validation' ? '<b>Demande de validation</b><br>' : '') + pli(it.key, it.msg) + '</div><time>' + it.t + '</time></div>');
@@ -703,6 +726,7 @@ var OFFICE = (function () {
       var who = p.stage === 'route' ? (o.carrying(p) ? o.carrying(p) + ' transporte le dossier' : 'En attente d’un chariot') : p.final ? 'Raccord fait le rendu final' : STAGE[p.stage];
       return '<div class="prod"><div class="prod-h"><span class="sq" style="background:' + p.color + '"></span><b>' + esc(p.title) + '</b></div>' +
         '<div class="steps" title="' + esc(STEPS[idx]) + '">' + STEPS.map(function (s, i) { return '<i class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + '" title="' + esc(s) + '"></i>'; }).join('') + '</div>' +
+        (p.tokens ? '<div class="prod-s"><span>' + AGENTS.nb(p.tokens) + ' tokens depuis le début</span></div>' : '') +
         '<div class="prod-s"><span>' + esc(who) + '</span><span>Étape ' + Math.min(idx + 1, STEPS.length) + ' / ' + STEPS.length + '</span></div></div>';
     }
     function reviewCard(p) {
@@ -721,6 +745,8 @@ var OFFICE = (function () {
           : '<div class="row2"><button class="btn primary" data-ok="' + p.id + '">Valider</button><button class="btn second" data-fix="' + p.id + '">Demander des corrections</button></div>') + '</div>';
     }
 
+    function nouvelles(a, nom) { var n = AGENTS.nouvelles(a, nom); return n ? '<span class="' + (n.long ? 'calme' : '') + '">' + esc(court(n.texte, 180)) + '</span>' : ''; }
+
     // ----- Les trois zones du panneau : en-tête, contenu qui défile, pied -----
     function render() {
       var team = o.team, head = '', body = '', foot = '';
@@ -729,7 +755,7 @@ var OFFICE = (function () {
       if (ui.mode === 'member' && team[ui.sel]) {
         var m = team[ui.sel], tl = taskLine(m), aid = AGENT_OF[m.id], a = real() && aid ? ag(aid) : null;
         head = back + '<div class="who"><span class="sq" style="background:' + DOT[tl.st] + '"></span><div><div class="eyebrow">' + esc(m.def.role) + (aid && real() ? ' · Claude Code' : '') + '</div><h2>' + esc(m.def.name) + '</h2></div>' + pill(tl.st, ST_TXT[tl.st]) + '</div>' +
-          '<div class="now"><b>' + esc(tl.main) + '</b>' + (tl.since ? '<span>' + ago(tl.since) + '</span>' : '') + '</div>';
+          '<div class="now"><b>' + esc(tl.main) + '</b>' + (tl.since ? '<span>' + ago(tl.since) + '</span>' : '') + (a && a.tache && a.tache.mesure ? '<span>' + AGENTS.mesure(a.tache.mesure) + '</span>' : '') + nouvelles(a, m.def.name) + '</div>';
         if (m.def.biblio) {
           body = '<div class="empty">' + esc(m.def.name) + ' transporte les dossiers entre les studios, l’étagère des validations et le tube du coffre, avec son chariot. L’ascenseur relie les deux étages.</div>' + thread(m);
         } else body = thread(m);
@@ -876,9 +902,11 @@ var OFFICE = (function () {
         v.draw(t);
         var sub = (theirs ? 'Lecture seule · ' : '') + (o.online ? (o.afk ? 'Absent' : 'En ligne') + ' · ' + (o.real && !theirs ? 'agents reliés à Claude Code' : WORKERS.length + ' agents, ' + LIBRARIANS.length + ' bibliothécaires') : 'Hors ligne');
         if (seenSub !== sub) { seenSub = sub; var el = q('[data-sub]'); el.textContent = sub; el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); q('[data-col]').style.background = o.owner.color; }
-        if (t - lastTick > 15) { lastTick = t; o.dirty = true; }
+        if (t - lastTick > (o.real ? 5 : 15)) { lastTick = t; o.dirty = true; }
         if (o.dirty && t - lastPanel > 0.25) { o.dirty = false; lastPanel = t; panel(false); bar(); }
       },
+      agent: function (aid) { setUi({ mode: 'member', sel: MEMBER_OF[aid] }); },
+      voit: function (aid) { return ui.mode === 'member' && ui.sel === MEMBER_OF[aid]; },
       escape: function () { if (ui.mode !== 'team') { setUi({ mode: 'team' }); return true; } return false; }
     };
   }
