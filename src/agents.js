@@ -17,9 +17,18 @@ var AGENTS = (function () {
     return s < 60 ? s + ' s' : m < 10 ? m + ' min' + (s % 60 ? ' ' + ('0' + s % 60).slice(-2) : '') : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + ('0' + m % 60).slice(-2);
   }
   function heure(ms) { var d = new Date(ms); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  // Le rendu final, calculé par Planètes pendant que vous regardez l'aperçu.
+  function rendu(r) {
+    if (!r) return '';
+    if (r.etat === 'pret') return 'Vidéo finale déjà prête : elle partira dès votre validation.';
+    if (r.etat === 'arrete') return 'Calcul de la vidéo finale en pause, il reprendra au démarrage.';
+    if (r.etat === 'erreur') return 'La vidéo finale n’a pas pu être calculée d’avance : Raccord s’en chargera après votre validation.';
+    return 'Planètes calcule la vidéo finale, sans IA : ' + String(r.langue || '').toUpperCase() + ' ' + (r.pct || 0) + ' %' + ((r.langues || []).length > 1 ? ' (' + (r.langues.indexOf(r.langue) + 1) + ' sur ' + r.langues.length + ')' : '') + '.';
+  }
   // Depuis quand un agent au travail n'a-t-il rien envoyé, et est-ce normal ? null s'il ne travaille pas.
   function nouvelles(a, nom) {
     if (!a || a.statut !== 'travail') return null;
+    if (a.rendu) return { texte: rendu(a.rendu), long: false };
     var now = Date.now(), vu = a.vuA || (a.tache && a.tache.debutA) || now, s = now - vu;
     var act = (a.journal || []).filter(function (l) { return l.enCours; }).slice(-1)[0];
     var t = s < 10000 ? 'Dernière nouvelle à l’instant' : 'Dernière nouvelle il y a ' + duree(s);
@@ -86,6 +95,7 @@ var AGENTS = (function () {
     };
   }
   return {
+    rendu: rendu,
     formulaire: formulaire, brancher: brancher,
     nb: nb, duree: duree, heure: heure, nouvelles: nouvelles,
     // Mesures d'une tâche en une ligne.

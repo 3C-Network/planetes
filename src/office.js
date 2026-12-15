@@ -44,13 +44,13 @@ var OFFICE = (function () {
   var STN = { script: 'PLp', review1: 'VAL', valide: 'ECp', voix: 'ECp', 'att-bobine': 'BOp', medias: 'BOp', 'att-raccord': 'RAp', montage: 'RAp', 'att-relecture': 'RLp', relecture: 'RLp', 'att-corrections': 'RAp', corrections: 'RAp', review2: 'VAL', 'att-buzz': 'BZp', publication: 'BZp', coffre: 'TB' };
   var HOLDER = { script: 'ecrivain', voix: 'son', medias: 'documentaliste', montage: 'monteur', relecture: 'relecteur', corrections: 'monteur', publication: 'publieur' };
   var DROP = { script: 'Dossier rendu à Plume', valide: 'Script validé déposé chez Écho', voix: 'Script remis à Écho', 'att-bobine': 'Voix déposée chez Bobine', medias: 'Dossier remis à Bobine', 'att-raccord': 'Médias déposés chez Raccord',
-    montage: 'Dossier remis à Raccord', 'att-relecture': 'Aperçu déposé chez Loupe', relecture: 'Aperçu remis à Loupe', 'att-corrections': 'Relecture rapportée à Raccord', corrections: 'Relecture remise à Raccord', 'att-buzz': 'Vidéo finale déposée chez Buzz', publication: 'Vidéo finale remise à Buzz' };
+    montage: 'Dossier remis à Raccord', 'att-relecture': 'Montage déposé chez Loupe', relecture: 'Montage remis à Loupe', 'att-corrections': 'Relecture rapportée à Raccord', corrections: 'Relecture remise à Raccord', 'att-buzz': 'Vidéo finale déposée chez Buzz', publication: 'Vidéo finale remise à Buzz' };
   var STAGE = { script: 'Plume écrit le script', review1: 'Script à valider', valide: 'Script validé · attend Écho', voix: 'Écho enregistre la voix', 'att-bobine': 'Voix prête · attend Bobine', medias: 'Bobine cherche les médias', 'att-raccord': 'Médias prêts · attend Raccord',
-    montage: 'Raccord monte la vidéo', 'att-relecture': 'Aperçu prêt · attend Loupe', relecture: 'Loupe relit l’aperçu', 'att-corrections': 'Relu · attend Raccord', corrections: 'Raccord applique la relecture', review2: 'Aperçu à valider', 'att-buzz': 'Vidéo finale · attend Buzz', publication: 'Buzz prépare le kit de publication', route: 'Transporté par un bibliothécaire', coffre: 'Envoyée au coffre vidéo' };
+    montage: 'Raccord monte la vidéo', 'att-relecture': 'Montage prêt · attend Loupe', relecture: 'Loupe relit le montage', 'att-corrections': 'Relu · attend Raccord', corrections: 'Raccord applique la relecture', review2: 'Aperçu à valider', 'att-buzz': 'Vidéo finale · attend Buzz', publication: 'Buzz prépare le kit de publication', route: 'Transporté par un bibliothécaire', coffre: 'Envoyée au coffre vidéo' };
   var STEPS = ['Script', 'Validation 1', 'Voix', 'Médias', 'Montage', 'Relecture', 'Validation 2', 'Rendu final', 'Kit', 'Coffre'];
   var STEP_OF = { script: 0, review1: 1, valide: 2, voix: 2, 'att-bobine': 3, medias: 3, 'att-raccord': 4, montage: 4, 'att-relecture': 5, relecture: 5, 'att-corrections': 5, corrections: 5, review2: 6, 'att-buzz': 8, publication: 8, coffre: 9 };
   var DUR = { script: 9, voix: 8, medias: 8, montage: 9, relecture: 7, corrections: 5, publication: 7, reprise: 5 };
-  var TASK = { script: 'Écrit le script', voix: 'Enregistre la voix', medias: 'Cherche les médias de', montage: 'Monte la vidéo', relecture: 'Relit l’aperçu', corrections: 'Applique la relecture', publication: 'Prépare le kit de publication', reprise: 'Reprend selon vos remarques' };
+  var TASK = { script: 'Écrit le script', voix: 'Enregistre la voix', medias: 'Cherche les médias de', montage: 'Monte la vidéo', relecture: 'Relit le montage', corrections: 'Applique la relecture', publication: 'Prépare le kit de publication', reprise: 'Reprend selon vos remarques' };
 
   function nowHHMM() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function hhmm(ms) { var d = new Date(ms); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
@@ -334,8 +334,15 @@ var OFFICE = (function () {
     }
     // Chaque dossier prend l'étape de l'agent le plus avancé qui le tient ; un dossier transmis
     // que plus personne ne tient a fini la chaîne. Un changement d'étape fait rouler un chariot.
+    // Écho et Bobine travaillent en même temps sur un dossier (snap.jonctions : ce que chacun a déjà livré).
+    // Il est montré chez Écho tant qu'elle y travaille, puis chez Bobine. Les tokens des deux s'additionnent.
+    function duo(ags, j, tid) {
+      function chez(aid) { var t = ags[aid].tache; return !!(!j[aid] && t && t.id === tid); }
+      function part(aid) { return j[aid] ? j[aid].cumul.neufs - j.cumul.neufs : chez(aid) && ags[aid].tache.mesure ? ags[aid].tache.mesure.neufs : 0; }
+      return { st: chez('echo') ? 'voix' : chez('bobine') ? 'medias' : j.echo ? 'att-bobine' : 'valide', deux: chez('echo') && chez('bobine'), tokens: j.cumul.neufs + part('echo') + part('bobine') };
+    }
     function syncProds(ags) {
-      var found = {};
+      var found = {}, jonctions = (o.agSnap && o.agSnap.jonctions) || {};
       REAL_IDS.forEach(function (aid) {
         var a = ags[aid]; if (!a) return;
         var add = function (t, current) {
@@ -347,11 +354,13 @@ var OFFICE = (function () {
         (a.file || []).forEach(function (t) { add(t, false); });
       });
       Object.keys(found).forEach(function (tid) {
-        var f = found[tid], st = f.st || 'coffre', t = f.t, p = prodById('real-' + tid);
+        var f = found[tid], d = jonctions[tid] ? duo(ags, jonctions[tid], tid) : null, st = d ? d.st : f.st || 'coffre', t = f.t, p = prodById('real-' + tid);
         if (!p) { p = makeProd(intitule(t), st); p.id = 'real-' + tid; p.real = true; p.since = t.debutA || Date.now(); }
         p.title = intitule(t) || p.title; p.dossier = t.dossier || p.dossier || '';
         p.final = st === 'montage' && t.phase === 'rendu-final';
-        p.tokens = ((t.cumul && t.cumul.neufs) || 0) + ((t.mesure && t.mesure.neufs) || 0);
+        p.deux = !!(d && d.deux);
+        p.rendu = p.final ? ags.raccord.rendu : null;
+        p.tokens = d ? d.tokens : ((t.cumul && t.cumul.neufs) || 0) + ((t.mesure && t.mesure.neufs) || 0);
         if (st === 'review1' || st === 'review2') { p.validAgent = st === 'review1' ? 'plume' : 'raccord'; p.valid = (ags[p.validAgent] && ags[p.validAgent].validation) || null; }
         else { p.validAgent = null; p.valid = null; }
         if (p.rs === undefined) {
@@ -553,9 +562,9 @@ var OFFICE = (function () {
   var AGT = {
     plume: { verb: 'Écrit le script', idle: 'Attend la prochaine idée' },
     echo: { verb: 'Enregistre la voix et l’aligne', idle: 'Attend un script validé' },
-    bobine: { verb: 'Cherche les médias', idle: 'Attend une voix prête' },
-    raccord: { verb: 'Monte la vidéo', idle: 'Attend les médias de Bobine' },
-    loupe: { verb: 'Relit l’aperçu', idle: 'Attend un aperçu à relire' },
+    bobine: { verb: 'Cherche les médias', idle: 'Attend un script validé' },
+    raccord: { verb: 'Monte la vidéo', idle: 'Attend la voix et les médias' },
+    loupe: { verb: 'Relit le montage', idle: 'Attend un montage à relire' },
     buzz: { verb: 'Rédige le kit de publication', idle: 'Attend une vidéo finale' }
   };
 
@@ -621,6 +630,7 @@ var OFFICE = (function () {
       if (real()) {
         var aid = AGENT_OF[m.id], a = ag(aid), title = a.tache ? intitule(a.tache) : '';
         var lastMsg = (a.journal || []).filter(function (l) { return l.genre === 'journal'; }).slice(-1)[0];
+        if (a.statut === 'travail' && a.rendu) return { main: 'Vidéo validée' + (title ? ' : « ' + title + ' »' : ''), sub: AGENTS.rendu(a.rendu), st: 'work' };
         if (a.statut === 'travail') return { main: (aid === 'raccord' && a.tache && a.tache.phase === 'rendu-final' ? 'Fait le rendu final' : aid === 'raccord' && a.tache && a.tache.phase === 'corrections' ? 'Applique la relecture de Loupe' : AGT[aid].verb) + (title ? ' « ' + title + ' »' : ''), sub: lastMsg ? lastMsg.texte : 'Se met au travail…', st: 'work', since: a.tache && a.tache.debutA };
         if (a.statut === 'attente') return { main: 'Attend votre validation ' + (aid === 'plume' ? 'du script' : 'de l’aperçu'), sub: title, st: 'wait' };
         if (a.statut === 'bloque') return { main: (a.questions || []).length ? 'Vous pose une question' : 'A besoin de votre réponse', sub: a.blocage || '', st: 'err', pill: (a.questions || []).length ? 'Question' : '' };
@@ -628,6 +638,7 @@ var OFFICE = (function () {
         if (a.statut === 'pause' || a.statut === 'interrompu') return { main: 'En pause · reprend au démarrage', sub: title, st: 'pause' };
         if (a.statut === 'dort') return { main: 'Limite de l’abonnement atteinte', sub: a.repriseA ? 'Reprise vers ' + hhmm(a.repriseA) : '', st: 'sleep' };
         var f = (a.file || [])[0];
+        if (a.limite && f) return { main: 'Attend la remise à zéro de la limite, vers ' + hhmm(a.limite.repriseA), sub: intitule(f), st: 'wait', pill: 'Retenu' };
         return { main: f ? 'Dossier en attente : « ' + intitule(f) + ' »' : AGT[aid].idle, sub: f && !o.running ? 'Démarrez la production pour qu’il s’y mette' : '', st: 'idle' };
       }
       if (m.state === 'err') return { main: 'Bloqué', sub: m.activity, st: 'err' };
@@ -723,7 +734,7 @@ var OFFICE = (function () {
     function prodCard(p) {
       var idx = p.stage === 'route' ? (p.lastIdx || 0) : (p.final ? 7 : STEP_OF[p.stage] || 0);
       if (p.stage !== 'route') p.lastIdx = idx;
-      var who = p.stage === 'route' ? (o.carrying(p) ? o.carrying(p) + ' transporte le dossier' : 'En attente d’un chariot') : p.final ? 'Raccord fait le rendu final' : STAGE[p.stage];
+      var who = p.stage === 'route' ? (o.carrying(p) ? o.carrying(p) + ' transporte le dossier' : 'En attente d’un chariot') : p.final ? (p.rendu ? AGENTS.rendu(p.rendu) : 'Raccord fait le rendu final') : p.deux ? 'Écho enregistre la voix, Bobine cherche les médias' : STAGE[p.stage];
       return '<div class="prod"><div class="prod-h"><span class="sq" style="background:' + p.color + '"></span><b>' + esc(p.title) + '</b></div>' +
         '<div class="steps" title="' + esc(STEPS[idx]) + '">' + STEPS.map(function (s, i) { return '<i class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + '" title="' + esc(s) + '"></i>'; }).join('') + '</div>' +
         (p.tokens ? '<div class="prod-s"><span>' + AGENTS.nb(p.tokens) + ' tokens depuis le début</span></div>' : '') +
@@ -735,6 +746,7 @@ var OFFICE = (function () {
         return '<div class="card"><div class="card-h"><span class="sq" style="background:' + p.color + '"></span><div><b>' + esc(vv.titre || p.title) + '</b><span>Validation ' + (vv.etape || 1) + ' · ' + esc(p.validAgent ? memberName(p.validAgent) : '') + '</span></div></div>' +
           (vv.resume ? '<div class="resume">' + esc(vv.resume) + '</div>' : '') +
           (files.length ? '<div class="files">' + files.map(function (f) { return '<button class="file filebtn" data-open="' + esc(vv.dossier + '/' + f) + '" title="Ouvrir">' + esc(f) + '</button>'; }).join('') + '</div>' : '') +
+          (p.validAgent === 'raccord' && ag('raccord').rendu ? '<div class="hint">' + esc(AGENTS.rendu(ag('raccord').rendu)) + '</div>' : '') +
           '<label class="fl" for="' + k + '">Vos remarques (obligatoires pour demander des corrections)</label>' +
           '<textarea id="' + k + '" class="field" data-keep="' + k + '" rows="2" placeholder="Ce qu’il faut changer…"></textarea>' +
           '<div class="row2"><button class="btn primary" data-rok="' + p.id + '">Valider</button><button class="btn second" data-rfix="' + p.id + '">Demander des corrections</button></div></div>';
@@ -790,6 +802,10 @@ var OFFICE = (function () {
             foot = '<div class="row2">' + (a.sessionId && !block ? '<button class="btn primary" data-resume="' + aid + '">Réessayer</button>' : '') + '<button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button></div>';
           } else if (a.statut === 'pause' || a.statut === 'interrompu') {
             foot = '<div class="hint">' + esc(m.def.name) + ' reprendra exactement où il en était quand vous démarrerez la production.</div>' + parler(aid, a, m.def.name, block) + '<button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button>';
+          } else if (a.statut === 'travail' && a.rendu) {
+            foot = '<div class="hint">Raccord a fini sa part : Planètes calcule la version finale, puis transmet le dossier à Buzz.</div><button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button>';
+          } else if (a.limite) {
+            foot = '<div class="hint">Limite de 5 heures déjà utilisée à ' + Math.round(a.limite.part * 100) + ' %. Un montage coupé par la limite coûte bien plus cher à reprendre : il partira tout seul à la remise à zéro.</div><button class="btn primary" data-lancer' + (block ? ' disabled' : '') + '>Lancer maintenant</button>';
           } else if (a.statut === 'travail') {
             foot = parler(aid, a, m.def.name, block);
           } else if (aid === 'plume') {
@@ -893,6 +909,7 @@ var OFFICE = (function () {
         b.addEventListener('click', function () { var id = b.getAttribute('data-rmidea'); if (real() && AP) act(AP.retirerIdee(id)); else o.removeIdea(id); });
       });
       if (!AP) return;
+      if (qq('[data-lancer]')) qq('[data-lancer]').addEventListener('click', function () { act(AP.lancerMontage(), function () { hooks.toast('Raccord commence le montage'); }); });
       each('[data-stop]', function (b) { b.addEventListener('click', function () { act(AP.arreter(b.getAttribute('data-stop')), function () { hooks.toast('Tâche abandonnée'); }); }); });
       each('[data-resume]', function (b) { b.addEventListener('click', function () { act(AP.reprendre(b.getAttribute('data-resume'))); }); });
       each('[data-reply]', function (b) { b.addEventListener('click', AGENTS.brancher(pn, b.getAttribute('data-reply'), hooks.toast)); });

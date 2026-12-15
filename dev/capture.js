@@ -19,6 +19,7 @@ if (scenario.agents) {
   app.setPath('userData', tmp);
   fs.writeFileSync(path.join(tmp, 'agents.json'), JSON.stringify({ reglages: { studioDir: studio, owner: 'Pierre' }, idees: scenario.idees || [] }));
   process.env.PLANETES_CLAUDE = path.join(__dirname, 'faux-claude.js');
+  process.env.PLANETES_RENDU = path.join(__dirname, 'faux-rendu.js');
   process.env.FAUX_CLAUDE_PAS = String(scenario.pas || 1500);
   superviseur = require('../agents/supervisor');
   ipcMain.handle('app-version', () => '1.0.0');

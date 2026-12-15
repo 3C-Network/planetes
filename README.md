@@ -72,9 +72,9 @@ Deux étages, reliés par un ascenseur vitré (boutons Étage / Rez-de-chaussée
 | --- | --- |
 | Plume | Écrit le script et les sources, puis demande la validation 1 |
 | Écho | Narration, voix EN et FR, sous-titres calés sur la voix |
-| Bobine | Documentaliste : trouve sur internet les extraits vidéo et les images de chaque scène (skill medias), les découpe et note les crédits dans `medias.md` |
-| Raccord | Montage et aperçus ; après la relecture, corrections, validation 2, rendu final |
-| Loupe | Relecteur : regarde les aperçus avant vous, d'après la charte du studio, et écrit un rapport pour Raccord |
+| Bobine | Documentaliste, en même temps qu'Écho : trouve sur internet les extraits vidéo et les images de chaque scène (skill medias), les découpe et note les crédits dans `medias.md` |
+| Raccord | Montage ; après la relecture, dans la même session : corrections, aperçus, validation 2 |
+| Loupe | Relecteur : regarde des images du montage avant vous et avant les aperçus, d'après la charte du studio, et écrit un rapport pour Raccord |
 | Buzz | Kit de publication |
 | Navette, Relais | Bibliothécaires : transportent les dossiers avec leur chariot |
 
@@ -82,6 +82,12 @@ Deux étages, reliés par un ascenseur vitré (boutons Étage / Rez-de-chaussée
 Plume prend les idées une à une ; chaque dossier passe ensuite d'agent en agent.
 **Arrêter** met chacun en pause là où il en est ; **Démarrer** les fait reprendre. Fermer l'appli revient à arrêter :
 à la réouverture, la production attend le signal. Une validation ou une réponse donnée pendant l'arrêt part au démarrage.
+
+**Vidéo finale** : l'appli la calcule elle-même, sans IA, dès que l'aperçu attend votre validation. Validé, le dossier part chez
+Buzz dès qu'elle est prête ; refusé, le calcul s'arrête et ses fichiers sont supprimés. Elle n'est jamais livrée sans votre accord.
+
+**Limite bien entamée** : si la limite de 5 heures est déjà utilisée à moitié ou plus, un nouveau montage attend sa remise à zéro.
+Une fenêtre propose de le lancer quand même (aussi dans le panneau de Raccord).
 
 **Panneau de droite** : le tableau de bord (ce qui vous attend, les productions et leur étape sur 10,
 ce que fait chaque agent en une phrase), puis, en cliquant sur un agent, son fil de discussion.
@@ -123,7 +129,7 @@ Sans configuration, l'appli tourne en **mode démo**. Une fois `src/config.js` r
 
 | Commande | Rôle |
 | --- | --- |
-| `npm test` | Teste le superviseur (file d'idées, Démarrer / Arrêter, reprise, questions, corrections) avec un faux `claude`, sans abonnement |
+| `npm test` | Teste le superviseur (file d'idées, Démarrer / Arrêter, reprise, questions, corrections, rendu final, limite) avec un faux `claude` et un faux rendu, sans abonnement |
 | `npx electron dev/capture.js <scenario.json>` | Captures d'écran d'un scénario (voir l'en-tête du fichier) ; `"agents": true` branche le vrai superviseur sur le faux `claude` |
 | ouvrir `dev/demo.html` | Démo sans Supabase |
 | ouvrir `dev/qg-fake.html` | Présence à plusieurs onglets avec un faux Supabase (`pierre@demo.test`, `membre2@demo.test`, `membre3@demo.test`) |
@@ -135,6 +141,7 @@ Sans configuration, l'appli tourne en **mode démo**. Une fois `src/config.js` r
 | `main.js` | Fenêtre Electron, mises à jour, notifications refusées |
 | `preload.js` | Pont minimal page ↔ programme : version, mises à jour, agents |
 | `agents/supervisor.js` | Lance et pilote les sessions Claude Code, production, file d'idées |
+| `agents/rendu-final.js` | Rendu final calculé par l'appli pendant la validation de l'aperçu |
 | `mcp/planetes-mcp.js` | Outils des agents : journal, demander_validation, poser_question, signaler_blocage, livrer |
 | `src/vox.js` | Moteur de cubes isométriques (CSS), tri de profondeur |
 | `src/camera.js` | Déplacement et zoom des grands plans |

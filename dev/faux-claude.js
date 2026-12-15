@@ -8,6 +8,7 @@ if (args[0] === '--version') { console.log('9.9.9 (faux claude)'); process.exit(
 if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'test' })); process.exit(0); }
 
 const consigne = args[args.indexOf('--append-system-prompt') + 1] || '';
+const fs = require('fs');
 const role = (consigne.match(/Tu es ([^,\s]+)/) || [])[1] || '?';
 const reprise = args.indexOf('--resume') >= 0 ? args[args.indexOf('--resume') + 1] : null;
 const session = reprise || 'faux-' + role + '-' + Date.now().toString(36);
@@ -32,9 +33,11 @@ function resultats() {
 }
 const attendre = (ms) => new Promise((r) => setTimeout(() => { resultats(); r(); }, ms));
 
+// Session introuvable : Claude Code s'arrête aussitôt, sans rien écrire.
+if (reprise && fs.existsSync('SESSION_PERDUE')) { fs.unlinkSync('SESSION_PERDUE'); console.error('No conversation found with session ID: ' + reprise); process.exit(1); }
 out({ type: 'system', subtype: 'init', session_id: session, mcp_servers: [{ name: 'planetes', status: 'connected' }] });
 const REPRISE = Math.round(Date.now() / 1000) + 7200;
-out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: REPRISE, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.26, resetsAt: REPRISE, status: 'allowed' }, seven_day: { utilization: 0.11, resetsAt: REPRISE + 300000, status: 'allowed' } } } });
+out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: REPRISE, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: fs.existsSync('LIMITE') ? 0.72 : 0.26, resetsAt: REPRISE, status: 'allowed' }, seven_day: { utilization: 0.11, resetsAt: REPRISE + 300000, status: 'allowed' } } } });
 
 const DOSSIER = 'productions/2026-12-13_test';
 // Copie d'une session (question de l'humain) : une réponse, rien d'autre.
@@ -60,15 +63,21 @@ async function tour(texte) {
       outil('mcp__planetes__demander_validation', { etape: 1, dossier: DOSSIER, titre: 'Vidéo de test', resume: corrections ? 'Corrigé.' : 'Premier jet.' });
     }
   } else if (role === 'Raccord') {
+    const apercus = async () => {
+      for (const l of ['en', 'fr']) { outil('Bash', { command: 'npm --prefix studio run rendu -- ' + DOSSIER + ' ' + l + ' --composition=Test --echelle=0.5' }); await attendre(PAS); }
+      fs.mkdirSync(DOSSIER + '/rendus', { recursive: true });
+      for (const l of ['en', 'fr']) fs.writeFileSync(DOSSIER + '/rendus/Test.' + l + '.apercu.mp4', 'aperçu');
+    };
     if (valide) { outil('Bash', { command: 'npm --prefix studio run rendu -- ' + DOSSIER + ' fr --composition=Test --echelle=1' }); await attendre(PAS); outil('mcp__planetes__livrer', { fichiers: ['final.fr.mp4'] }); }
+    else if (corrections) { await apercus(); outil('mcp__planetes__demander_validation', { etape: 2, dossier: DOSSIER, titre: 'Vidéo de test', resume: 'Aperçu refait.' }); }
     else if (/Loupe a relu/.test(texte)) {
       outil('Read', { file_path: DOSSIER + '/rendus/relecture.en.md' }); await attendre(PAS);
-      outil('Bash', { command: 'npm --prefix studio run rendu -- ' + DOSSIER + ' fr --composition=Test --echelle=0.5' }); await attendre(PAS);
+      await apercus();
       outil('mcp__planetes__demander_validation', { etape: 2, dossier: DOSSIER, titre: 'Vidéo de test', resume: 'Aperçu corrigé après relecture.' });
     } else {
       outil('Bash', { command: 'npm --prefix studio run verifier' }); await attendre(PAS);
-      outil('Bash', { command: 'npm --prefix studio run rendu -- ' + DOSSIER + ' fr --composition=Test --echelle=0.5' }); await attendre(PAS);
-      outil('mcp__planetes__livrer', { dossier: DOSSIER, fichiers: ['rendus/Test.fr.mp4'], note: 'Test' });
+      outil('Bash', { command: 'npm --prefix studio run controle -- ' + DOSSIER + ' fr --composition=Test --images=60 --planche' }); await attendre(PAS);
+      outil('mcp__planetes__livrer', { dossier: DOSSIER, fichiers: ['studio/src/compositions/Test.tsx'], note: 'Composition Test' });
     }
   } else if (role === 'Bobine') {
     outil('Bash', { command: 'npm --prefix studio run chercher -- "ghast official trailer"' }); await attendre(PAS);

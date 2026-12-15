@@ -1,5 +1,5 @@
 // Test du superviseur avec le faux claude : file d'idées, Démarrer / Arrêter, validations différées,
-// reprise après fermeture. Usage : node dev/test-superviseur.js   (aucun appel à Claude, aucun abonnement)
+// reprise après fermeture, Écho et Bobine ensemble, rendu final par l'appli, limite bien entamée. Usage : node dev/test-superviseur.js   (aucun appel à Claude, aucun abonnement)
 'use strict';
 const Module = require('module');
 const fs = require('fs');
@@ -15,6 +15,9 @@ fs.writeFileSync(path.join(studio, 'AGENTS.md'), '# test');
 fs.writeFileSync(path.join(studio, '.claude', 'skills', 'script', 'SKILL.md'), '# test');
 fs.writeFileSync(path.join(tmp, 'agents.json'), JSON.stringify({ reglages: { studioDir: studio, owner: 'Testeur' } }));
 process.env.PLANETES_CLAUDE = path.join(__dirname, 'faux-claude.js');
+process.env.PLANETES_RENDU = path.join(__dirname, 'faux-rendu.js');
+const RENDUS = path.join(studio, 'productions', '2026-12-13_test', 'rendus');
+const existe = (f) => fs.existsSync(path.join(RENDUS, f));
 
 // Electron simulé : juste ce que le superviseur utilise.
 let handlers, quitters;
@@ -64,9 +67,12 @@ const attendre = async (quoi, f, ms = 15000) => {
   e = await ipc('agents-etat');
   assert.strictEqual(e.agents.plume.statut, 'pause');
 
-  // Redémarrer : Plume livre, Écho prend le dossier, Plume enchaîne sur la deuxième idée.
+  // Redémarrer : Plume livre, Écho et Bobine prennent le dossier en même temps, Plume enchaîne sur la deuxième idée.
   await ipc('agents-production', true);
   await attendre('Écho au travail', async () => (await ipc('agents-etat')).agents.echo.statut === 'travail');
+  e = await ipc('agents-etat');
+  assert.strictEqual(e.agents.bobine.statut, 'travail', 'Bobine part avec Écho');
+  assert.strictEqual(e.agents.bobine.tache.id, e.agents.echo.tache.id);
   await attendre('Plume sur l’idée 2', async () => { const a = (await ipc('agents-etat')).agents.plume; return a.tache && a.tache.sujet === 'Deuxième idée'; });
 
   // Arrêt en plein travail d'Écho : pause, puis reprise de la même session.
@@ -87,27 +93,64 @@ const attendre = async (quoi, f, ms = 15000) => {
   assert.strictEqual(e.agents.echo.sessionId, session);
 
   await ipc('agents-production', true);
-  await attendre('Bobine cherche les médias', async () => { const b = (await ipc('agents-etat')).agents.bobine; return b.tache && b.tache.sujet && b.statut === 'travail'; }, 20000);
   await attendre('Raccord reçoit les médias', async () => /Note de Bobine \(donnée\) : 70 %/.test((await ipc('agents-etat')).agents.raccord.brief || ''), 20000);
+  e = await ipc('agents-etat');
+  assert.strictEqual(Object.keys(e.jonctions).length, 0, 'jonction finie');
+  assert.strictEqual(e.agents.raccord.tache.cumul.neufs, e.agents.plume.tache.sujet === 'Deuxième idée' ? e.agents.echo.tache.cumul.neufs + e.agents.echo.tache.mesure.neufs + e.agents.bobine.tache.mesure.neufs : -1, 'cumul : Plume comptée une seule fois');
+  await attendre('session de montage', async () => !!(await ipc('agents-etat')).agents.raccord.sessionId);
+  const montage = (await ipc('agents-etat')).agents.raccord.sessionId;
   await attendre('Loupe relit', async () => { const l = (await ipc('agents-etat')).agents.loupe; return l.tache && l.tache.phase === 'relecture'; }, 20000);
   await attendre('Raccord corrige', async () => { const r = (await ipc('agents-etat')).agents.raccord; return r.tache && r.tache.phase === 'corrections' && r.tache.relu; }, 20000);
-  await attendre('Raccord demande la validation 2', async () => (await ipc('agents-etat')).agents.raccord.statut === 'attente', 20000);
-  // Le temps passé à attendre la validation n'est pas du temps de travail.
-  const avant = (await ipc('agents-etat')).agents.raccord.tache.mesure.ms;
-  await new Promise((r) => setTimeout(r, 3000));
-  assert.ok((await ipc('agents-valider', 'raccord', 'ok', 'Parfait')).ok);
-  await attendre('Raccord repart', async () => /Rend la vidéo finale/.test(JSON.stringify((await ipc('agents-etat')).agents.raccord.journal)));
-  const apres = (await ipc('agents-etat')).agents.raccord.tache.mesure.ms;
-  assert.ok(apres - avant < 2500, 'attente comptée comme du travail : ' + (apres - avant) + ' ms');
-  e = await ipc('agents-etat');
-  assert.strictEqual(e.agents.raccord.tache.phase, 'rendu-final');
+  assert.ok(!existe('Test.en.apercu.mp4'), 'aucun aperçu avant la relecture');
+  const raccord = async () => (await ipc('agents-etat')).agents.raccord;
+  await attendre('Raccord demande la validation 2', async () => (await raccord()).statut === 'attente', 20000);
+  let r = await raccord();
+  assert.strictEqual(r.sessionId, montage, 'corrections dans la session du montage');
+  assert.deepStrictEqual(r.validation.fichiers.filter((f) => /provisoire/.test(f)), [], 'le rendu provisoire n’est pas proposé à la validation');
+
+  // Le rendu final tourne pendant la validation. Refusée : il s'arrête, ses fichiers partent, et tout recommence.
+  await attendre('rendu final prêt', async () => (await raccord()).rendu.etat === 'pret');
+  assert.ok(existe('Test.en.provisoire.mp4') && existe('Test.fr.provisoire.mp4') && !existe('Test.en.mp4'));
+  assert.strictEqual((await raccord()).statut, 'attente', 'jamais livré sans validation');
+  assert.strictEqual((await ipc('agents-etat')).agents.buzz.tache, null);
+  process.env.FAUX_RENDU_PAS = '300';
+  assert.ok((await ipc('agents-valider', 'raccord', 'corriger', 'Plus vif')).ok);
+  assert.ok(!existe('Test.en.provisoire.mp4') && !existe('Test.fr.provisoire.mp4'), 'fichiers refusés supprimés');
+  await attendre('nouvel aperçu', async () => (await raccord()).statut === 'attente', 20000);
+  await attendre('nouveau rendu en cours', async () => { const x = (await raccord()).rendu; return x.etat === 'cours' && x.pct >= 20; });
+  assert.ok((await ipc('agents-valider', 'raccord', 'corriger', 'Encore')).ok); // refusé en plein rendu
+  await attendre('troisième aperçu', async () => (await raccord()).statut === 'attente' && (await raccord()).rendu, 20000);
+
+  // Arrêt pendant le rendu : il est coupé. Validé pendant l'arrêt, il repart au démarrage sans rouvrir la session de Raccord.
+  await attendre('langue finie', async () => !!(await raccord()).rendu.faits.en);
+  assert.ok(existe('Test.en.provisoire.mp4'));
+  await ipc('agents-production', false);
+  assert.strictEqual((await raccord()).rendu.etat, 'arrete');
+  assert.ok((await ipc('agents-valider', 'raccord', 'ok', 'Parfait')).differe);
+  assert.strictEqual((await raccord()).statut, 'pause');
+  const avant = (await raccord()).tache.mesure;
+  await new Promise((ok) => setTimeout(ok, 1500)); // le rendu coupé a le temps de sortir
+  fs.writeFileSync(path.join(RENDUS, 'lancements.txt'), '');
+  await ipc('agents-production', true);
+  r = await raccord();
+  assert.strictEqual(r.statut, 'travail'); assert.strictEqual(r.tache.phase, 'rendu-final');
+  assert.ok(!(await ipc('agents-recadrer', 'raccord', 'x')).ok, 'rien à corriger pendant le rendu final');
+  await attendre('vidéo finale livrée', async () => existe('Test.fr.mp4') && (await raccord()).statut === 'libre');
+  assert.ok(existe('Test.en.mp4') && !existe('Test.en.provisoire.mp4'));
+  assert.strictEqual(fs.readFileSync(path.join(RENDUS, 'lancements.txt'), 'utf8'), 'fr\n', 'la langue déjà finie n’est pas recalculée');
+  r = await raccord();
+  assert.strictEqual(r.tache.mesure.neufs, avant.neufs, 'rendu final sans un token');
+  assert.ok(r.tache.mesure.ms - avant.ms < 500, 'attente et rendu comptés comme du travail de Claude');
+  await attendre('Buzz a le dossier', async () => /Remarque de Testeur[^]*Parfait/.test((await ipc('agents-etat')).agents.buzz.brief || ''));
+  process.env.FAUX_RENDU_PAS = '20';
   await attendre('Buzz livre', async () => { const a = (await ipc('agents-etat')).agents.buzz; return a.statut === 'libre' && a.tache && a.tache.etat === 'valide'; }, 20000);
 
   // Journal en clair, sans commande npm.
   e = await ipc('agents-etat');
   const lignes = Object.values(e.agents).flatMap((a) => a.journal.map((l) => l.texte));
   assert.ok(lignes.includes('Génère la voix (EN)'), 'voix en clair : ' + JSON.stringify(lignes));
-  assert.ok(lignes.some((l) => l.startsWith('Rend la vidéo finale (FR)')), 'rendu final en clair');
+  assert.ok(!lignes.some((l) => l.startsWith('Rend la vidéo finale')), 'Raccord ne rend plus la vidéo finale');
+  assert.ok(lignes.some((l) => /^Vidéo finale prête/.test(l)) && lignes.includes('Livré : Test.en.mp4, Test.fr.mp4'), JSON.stringify(lignes));
   assert.ok(lignes.includes('Écrit le script'), 'fichier en clair');
   assert.ok(lignes.includes('Assemble des planches d’images pour relire la vidéo'), 'planche en clair');
   assert.ok(lignes.includes('Cherche des vidéos : « ghast official trailer »'), 'recherche en clair');
@@ -204,9 +247,59 @@ const attendre = async (quoi, f, ms = 15000) => {
   await ipc('agents-production', true);
   await attendre('Plume reprend et finit', async () => (await plume()).statut === 'attente');
 
+  await ipc('agents-arreter', 'plume');
+
+  // ----- Limite bien entamée : le montage attend, sauf « Lancer maintenant » ; session perdue et rendu raté : repli -----
+  fs.writeFileSync(path.join(studio, 'LIMITE'), '');
+  fs.rmSync(RENDUS, { recursive: true, force: true });
+  fs.mkdirSync(RENDUS);
+  await ipc('agents-idee', 'Idée sous la limite');
+  await attendre('script prêt', async () => (await plume()).statut === 'attente');
+  await ipc('agents-valider', 'plume', 'ok', '');
+  await attendre('montage retenu', async () => !!(await raccord()).limite, 20000);
+  r = await raccord();
+  assert.strictEqual(r.statut, 'libre'); assert.strictEqual(r.file.length, 1); assert.strictEqual(r.limite.part, 0.72); assert.ok(r.limite.repriseA > Date.now());
+  fs.writeFileSync(path.join(RENDUS, 'ECHEC'), '');
+  assert.ok((await ipc('agents-lancer')).ok);
+  r = await raccord();
+  assert.strictEqual(r.statut, 'travail'); assert.strictEqual(r.limite, null);
+  await attendre('Loupe relit', async () => (await ipc('agents-etat')).agents.loupe.statut === 'travail', 20000);
+  fs.writeFileSync(path.join(studio, 'SESSION_PERDUE'), '');
+  const avantReprise = (await raccord()).sessionId;
+  await attendre('aperçu malgré la session perdue', async () => (await raccord()).statut === 'attente', 20000);
+  r = await raccord();
+  assert.ok(r.journal.some((l) => /^Session précédente introuvable/.test(l.texte)) && !r.journal.some((l) => l.genre === 'erreur'));
+  assert.notStrictEqual(r.sessionId, avantReprise);
+  assert.ok(/ta note d’alors, donnée : Composition Test/.test(r.brief), 'la session neuve reçoit le message complet');
+  await attendre('échec du rendu signalé', async () => (await raccord()).rendu.etat === 'erreur');
+  await ipc('agents-valider', 'raccord', 'ok', '');
+  await attendre('Raccord rend lui-même', async () => (await raccord()).journal.some((l) => l.texte.startsWith('Rend la vidéo finale (FR)')));
+  await attendre('Buzz reçoit', async () => { const b = (await ipc('agents-etat')).agents.buzz; return b.tache.sujet === 'Idée sous la limite' && b.tache.etat === 'valide'; }, 20000);
+
+  // Abandonner Écho abandonne aussi la part de Bobine, qui travaille sur le même dossier.
+  await ipc('agents-idee', 'Idée abandonnée');
+  await attendre('script prêt', async () => (await plume()).statut === 'attente');
+  await ipc('agents-valider', 'plume', 'ok', '');
+  await attendre('Écho et Bobine', async () => { const g = (await ipc('agents-etat')).agents; return g.echo.statut === 'travail' && g.bobine.statut === 'travail'; });
+  await ipc('agents-arreter', 'echo');
+  const fin = await ipc('agents-etat');
+  assert.strictEqual(fin.agents.bobine.tache, null); assert.strictEqual(fin.agents.bobine.statut, 'libre'); assert.deepStrictEqual(fin.jonctions, {});
+
+  // Corrections retenues plus d'une heure : la session du montage est sortie du cache, elles partent dans une session neuve.
+  quitters.forEach((f) => f());
+  const fichier = path.join(tmp, 'agents.json'), etat = JSON.parse(fs.readFileSync(fichier, 'utf8'));
+  Object.assign(etat.agents.raccord, { statut: 'pause', sessionId: 'vieille', reprise: 'Court.', aEnvoyer: 'Court.\n\nEt plus vif', brief: 'Loupe a relu : message complet', validation: null, rendu: null, file: [],
+    tache: { id: 'x', sujet: 'Vieux montage', titre: '', dossier: 'productions/2026-12-13_test', phase: 'corrections', relu: true, sessionRaccord: { id: 'vieille', vuA: Date.now() - 2 * 3600 * 1000 } } });
+  fs.writeFileSync(fichier, JSON.stringify(etat));
+  ipc = nouveauSuperviseur();
+  await ipc('agents-verifier');
+  await ipc('agents-production', true);
+  await attendre('corrections dans une session neuve', async () => (await raccord()).statut === 'attente', 20000);
+  assert.ok(!/vieille/.test((await raccord()).sessionId) && !(await raccord()).reprise);
+
   quitters.forEach((f) => f());
   console.log('Superviseur : tous les tests passent.');
-  console.log('Journal de Raccord :\n  ' + e.agents.raccord.journal.map((l) => l.texte).join('\n  '));
-  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log('Journal de Raccord :\n  ' + fin.agents.raccord.journal.map((l) => l.texte).join('\n  '));
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   process.exit(0);
 })().catch((err) => { console.error('ÉCHEC : ' + err.message); process.exit(1); });

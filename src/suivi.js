@@ -59,7 +59,7 @@ var SUIVI = (function () {
 
   // ---------- Alertes ----------
   // Une question d'agent s'affiche avec ses réponses à cliquer : on y répond sans quitter l'écran.
-  var vus = null, liste = [], limiteVue = false;
+  var vus = null, liste = [], limiteVue = false, montageVu = false;
   function probleme(a) { return a.statut === 'erreur' ? 'erreur|' + a.erreur : a.statut === 'bloque' ? 'bloque|' + a.blocage : ''; }
   function surveiller(s) {
     var ids = s.ordre || Object.keys(NOMS), dort = ids.filter(function (id) { return s.agents[id].statut === 'dort'; }), premier = !vus;
@@ -78,6 +78,14 @@ var SUIVI = (function () {
       if (!premier) liste.push({ id: dort[0], limite: true, titre: 'Limite de l’abonnement atteinte', texte: 'Le travail reprendra tout seul vers ' + AGENTS.heure(s.agents[dort[0]].repriseA) + ', si Planètes reste ouvert et la production démarrée.' });
     }
   }
+  // Montage retenu par la limite bien entamée : à vous de choisir. Sans réponse, il attend la remise à zéro.
+  function surveillerMontage(s) {
+    var r = s.agents.raccord, l = r && r.limite, t = r && (r.file || [])[0];
+    if (!l) { montageVu = false; liste = liste.filter(function (x) { return !x.montage; }); return; }
+    if (montageVu) return;
+    montageVu = true;
+    liste.push({ id: 'raccord', montage: true, titre: 'Lancer le montage maintenant ?', texte: (t ? '« ' + court(t.titre || t.sujet, 80) + ' » est prêt à monter, mais la' : 'La') + ' limite de 5 heures est déjà utilisée à ' + Math.round(l.part * 100) + ' %. Si elle coupe le montage, le reprendre coûtera bien plus cher. Sinon, il partira tout seul vers ' + AGENTS.heure(l.repriseA) + '.' });
+  }
   function montrerAlertes() {
     liste = liste.filter(function (x) { return !QG.voit(x.id); });
     var on = liste.length > 0 && QG.reel();
@@ -88,12 +96,19 @@ var SUIVI = (function () {
       var a = ag[x.id];
       if (x.reponse) return '<div class="al-l"><b class="al-t">' + esc(x.titre) + '</b>' + ((a.questions || []).length ? (a.tache ? '<p>Pour « ' + esc(court(a.tache.titre || a.tache.sujet, 80)) + ' »</p>' : '') : '<p>' + esc(court(x.texte, 600)) + '</p>') + AGENTS.formulaire(x.id, a, NOMS[x.id], 'al') +
         '<div class="al-b"><button class="btn primary mini" data-envoi="' + x.id + '">Envoyer</button><button class="linkbtn sm" data-aller="' + x.id + '">Mener à ' + NOMS[x.id] + '</button></div></div>';
+      if (x.montage) return '<div class="al-l"><b class="al-t">' + esc(x.titre) + '</b><p>' + esc(x.texte) + '</p><div class="al-b"><button class="btn primary mini" data-attendre>Attendre</button><button class="btn second mini" data-lancer>Lancer maintenant</button></div></div>';
       return '<div class="al-l"><b class="al-t">' + esc(x.titre) + '</b><p>' + esc(court(x.texte, 260)) + '</p><button class="btn primary mini" data-aller="' + x.id + '">Mener à ' + NOMS[x.id] + '</button></div>';
-    }).join('') + '<button class="linkbtn sm" data-tard>Plus tard</button>';
+    }).join('') + (liste.every(function (x) { return x.montage; }) ? '' : '<button class="linkbtn sm" data-tard>Plus tard</button>');
     // Une autre alerte qui arrive ne fait pas perdre la place dans le champ où l'on écrit.
     var fe = document.activeElement, fid = fe && alerte.contains(fe) ? fe.id : '', pos = fid ? fe.selectionStart : 0;
     if (put(alerte, h)) {
-      boutons(alerte); alerte.querySelector('[data-tard]').addEventListener('click', fermer);
+      boutons(alerte); var tard = alerte.querySelector('[data-tard]'); if (tard) tard.addEventListener('click', fermer);
+      var sans = function () { liste = liste.filter(function (x) { return !x.montage; }); montrerAlertes(); };
+      var at = alerte.querySelector('[data-attendre]'), la = alerte.querySelector('[data-lancer]');
+      if (at) at.addEventListener('click', sans);
+      if (la) la.addEventListener('click', function () {
+        AGENTS.api.lancerMontage().then(function (r) { if (r && r.ok === false) APP.toast(r.erreur); else { sans(); APP.toast('Raccord commence le montage'); } }).catch(function (e) { APP.toast('Erreur : ' + e.message); });
+      });
       liste.forEach(function (x) {
         if (!x.reponse) return;
         var envoyer = AGENTS.brancher(alerte, x.id, APP.toast);
@@ -113,7 +128,7 @@ var SUIVI = (function () {
     montrerAlertes();
   }
   hud.addEventListener('toggle', tour);
-  if (window.AGENTS) AGENTS.on(function (s) { if (s && s.agents) { surveiller(s); tour(); } });
+  if (window.AGENTS) AGENTS.on(function (s) { if (s && s.agents) { surveiller(s); surveillerMontage(s); tour(); } });
   setInterval(tour, 1000);
 
   return {
