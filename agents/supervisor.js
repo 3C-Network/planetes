@@ -26,6 +26,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const rendus = require('./rendu-final');
+const { eveiller } = require('./veille');
 
 const ETAT_FICHIER = () => path.join(app.getPath('userData'), 'agents.json');
 const STUDIO_DEFAUT = 'C:\\Planetes\\studio';
@@ -293,6 +294,7 @@ function diffuser() {
 let montreA = 0;
 function montrer() {
   montreA = Date.now();
+  eveiller(!!final || Object.keys(copies).length > 0 || ORDRE.some((id) => agents[id].statut === 'travail'));
   if (win && !win.isDestroyed()) win.webContents.send('agents-maj', instantane());
 }
 // Le journal garde chaque texte en entier ; l'affichage replie les plus longs (« Voir plus »).
@@ -1259,7 +1261,7 @@ function demarrer() {
     reglages.studioDir = r.filePaths[0];
     return verifier();
   });
-  app.on('before-quit', () => { suspendreFinal(); for (const id of Object.keys(procs)) tuer(id); for (const id of Object.keys(copies)) tuerCopie(id); ecrire(); });
+  app.on('before-quit', () => { suspendreFinal(); for (const id of Object.keys(procs)) tuer(id); for (const id of Object.keys(copies)) tuerCopie(id); eveiller(false); ecrire(); });
 }
 
 // ROLES et arguments_ servent aussi à dev/essai-agent.js (un agent seul, hors chaîne).

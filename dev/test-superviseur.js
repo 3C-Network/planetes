@@ -21,10 +21,13 @@ const existe = (f) => fs.existsSync(path.join(RENDUS, f));
 
 // Electron simulé : juste ce que le superviseur utilise.
 let handlers, quitters;
+const veille = { suivant: 1, actifs: new Map(), batterie: false, ecoutes: {} }; // blocages de mise en veille en cours
 const electron = {
   app: { getPath: () => tmp, on: (ev, fn) => { if (ev === 'before-quit') quitters.push(fn); } },
   ipcMain: { handle: (nom, fn) => { handlers[nom] = fn; } },
-  dialog: {}, shell: {}
+  dialog: {}, shell: {},
+  powerSaveBlocker: { start: (type) => { veille.actifs.set(veille.suivant, type); return veille.suivant++; }, stop: (id) => { assert.ok(veille.actifs.delete(id), 'blocage inconnu'); } },
+  powerMonitor: { isOnBatteryPower: () => veille.batterie, on: (ev, fn) => { veille.ecoutes[ev] = fn; } }
 };
 const charge = Module._load;
 Module._load = function (req, ...r) { return req === 'electron' ? electron : charge.call(this, req, ...r); };
@@ -72,6 +75,11 @@ const attendre = async (quoi, f, ms = 15000) => {
   await attendre('Écho au travail', async () => (await ipc('agents-etat')).agents.echo.statut === 'travail');
   e = await ipc('agents-etat');
   assert.strictEqual(e.agents.bobine.statut, 'travail', 'Bobine part avec Écho');
+  assert.deepStrictEqual([...veille.actifs.values()], ['prevent-app-suspension'], 'pas de veille pendant le travail');
+  veille.batterie = true; veille.ecoutes['on-battery']();
+  assert.deepStrictEqual([...veille.actifs.values()], ['prevent-display-sleep'], 'sur batterie, l’écran reste allumé');
+  veille.batterie = false; veille.ecoutes['on-ac']();
+  assert.deepStrictEqual([...veille.actifs.values()], ['prevent-app-suspension'], 'de nouveau sur secteur');
   assert.strictEqual(e.agents.bobine.tache.id, e.agents.echo.tache.id);
   await attendre('Plume sur l’idée 2', async () => { const a = (await ipc('agents-etat')).agents.plume; return a.tache && a.tache.sujet === 'Deuxième idée'; });
 
@@ -80,6 +88,7 @@ const attendre = async (quoi, f, ms = 15000) => {
   await ipc('agents-production', false);
   e = await ipc('agents-etat');
   assert.strictEqual(e.agents.echo.statut, 'pause', 'Écho en pause');
+  assert.strictEqual(veille.actifs.size, 0, 'à l’arrêt, le PC peut se mettre en veille');
   const session = e.agents.echo.sessionId;
   assert.ok(session, 'session gardée');
 
@@ -129,7 +138,9 @@ const attendre = async (quoi, f, ms = 15000) => {
   // Arrêt pendant le rendu : il est coupé. Validé pendant l'arrêt, il repart au démarrage sans rouvrir la session de Raccord.
   await attendre('langue finie', async () => !!(await raccord()).rendu.faits.en);
   assert.ok(existe('Test.en.provisoire.mp4'));
+  assert.strictEqual(veille.actifs.size, 1, 'pas de veille pendant le rendu final');
   await ipc('agents-production', false);
+  assert.strictEqual(veille.actifs.size, 0, 'rendu coupé : veille permise');
   assert.strictEqual((await raccord()).rendu.etat, 'arrete');
   assert.ok((await ipc('agents-valider', 'raccord', 'ok', 'Parfait')).differe);
   assert.strictEqual((await raccord()).statut, 'pause');

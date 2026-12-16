@@ -83,6 +83,9 @@ Plume prend les idées une à une ; chaque dossier passe ensuite d'agent en agen
 **Arrêter** met chacun en pause là où il en est ; **Démarrer** les fait reprendre. Fermer l'appli revient à arrêter :
 à la réouverture, la production attend le signal. Une validation ou une réponse donnée pendant l'arrêt part au démarrage.
 
+**Mise en veille** : le PC ne s'endort pas tout seul tant qu'un agent travaille ou qu'une vidéo se calcule (sur batterie,
+l'écran reste aussi allumé). Quand plus rien ne tourne, il retrouve ses réglages. Fermer le capot l'endort toujours.
+
 **Vidéo finale** : l'appli la calcule elle-même, sans IA, dès que l'aperçu attend votre validation. Validé, le dossier part chez
 Buzz dès qu'elle est prête ; refusé, le calcul s'arrête et ses fichiers sont supprimés. Elle n'est jamais livrée sans votre accord.
 
