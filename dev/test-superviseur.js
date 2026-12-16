@@ -100,12 +100,17 @@ const attendre = async (quoi, f, ms = 15000) => {
   await attendre('session de montage', async () => !!(await ipc('agents-etat')).agents.raccord.sessionId);
   const montage = (await ipc('agents-etat')).agents.raccord.sessionId;
   await attendre('Loupe relit', async () => { const l = (await ipc('agents-etat')).agents.loupe; return l.tache && l.tache.phase === 'relecture'; }, 20000);
+  const avantRelecture = (await ipc('agents-etat')).agents.raccord.tache.mesure;
   await attendre('Raccord corrige', async () => { const r = (await ipc('agents-etat')).agents.raccord; return r.tache && r.tache.phase === 'corrections' && r.tache.relu; }, 20000);
   assert.ok(!existe('Test.en.apercu.mp4'), 'aucun aperçu avant la relecture');
   const raccord = async () => (await ipc('agents-etat')).agents.raccord;
   await attendre('Raccord demande la validation 2', async () => (await raccord()).statut === 'attente', 20000);
   let r = await raccord();
   assert.strictEqual(r.sessionId, montage, 'corrections dans la session du montage');
+  // Le compte de Raccord continue après la relecture, et chaque agent n'est compté qu'une fois dans le total du dossier.
+  assert.ok(avantRelecture.neufs > 0 && r.tache.mesure.neufs > avantRelecture.neufs && r.tache.mesure.actions > avantRelecture.actions, 'mesures du montage gardées');
+  e = await ipc('agents-etat');
+  assert.strictEqual(r.tache.cumul.neufs, e.agents.echo.tache.cumul.neufs + e.agents.echo.tache.mesure.neufs + e.agents.bobine.tache.mesure.neufs + e.agents.loupe.tache.mesure.neufs, 'cumul : les autres agents seulement');
   assert.deepStrictEqual(r.validation.fichiers.filter((f) => /provisoire/.test(f)), [], 'le rendu provisoire n’est pas proposé à la validation');
 
   // Le rendu final tourne pendant la validation. Refusée : il s'arrête, ses fichiers partent, et tout recommence.
@@ -165,6 +170,7 @@ const attendre = async (quoi, f, ms = 15000) => {
   assert.ok(echo.tache.mesure.actions >= 3 && echo.tache.mesure.ms > 0, 'actions et temps de travail');
   assert.ok(e.agents.buzz.tache.cumul.neufs > echo.tache.mesure.neufs, 'le dossier porte les tokens des agents précédents');
   assert.ok(e.jour.neufs >= e.agents.buzz.tache.cumul.neufs, 'total du jour');
+  assert.strictEqual(e.agents.buzz.tache.cumul.neufs, e.agents.raccord.tache.cumul.neufs + e.agents.raccord.tache.mesure.neufs, 'Raccord compté une seule fois');
   assert.strictEqual(e.quota.fenetres.five_hour.utilization, 0.26);
   assert.ok(echo.vuA > 0, 'dernière nouvelle');
   // Action refusée : une seule ligne, avec la demande et la raison.

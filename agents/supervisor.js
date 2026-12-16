@@ -119,13 +119,14 @@ const ROLES = {
       // « productions/:* » n'autorisait rien (il exige un espace après le /). `cp` avec options est toujours refusé par Claude Code.
       'Bash(mkdir -p productions/*)', 'Bash(cp productions/* productions/*)'],
     consigne: (owner) => communes('Écho', "l'ingé son", owner).concat([
-      '- Ta part : les étapes 1 à 4 du skill « produire » (lis .claude/skills/produire/SKILL.md) : narration.en.json et narration.fr.json, motscles.json, voix EN et FR, alignement, contrôle de la voix FR, pauses si nécessaire.',
+      '- Ta part : les étapes 1 à 4 du skill « produire » (lis .claude/skills/produire/SKILL.md) : narration.en.json et narration.fr.json, motscles.json, voix EN et FR, alignement, contrôle de la voix FR, allongement si elle est trop courte.',
       '- Les médias réels reviennent à Bobine, le montage (étape 5 et suivantes) à Raccord : pas de recherche de médias, pas de composition, pas de rendu. Bobine travaille dans le même dossier en même temps que toi : ne touche ni à medias.md, ni à medias/, ni à sources_video/.',
       '- Lance les commandes depuis la racine du studio, sous cette forme exacte, sans `cd` :',
-      '  `' + NPM + 'voix -- <dossier> <langue>`, `' + NPM + 'aligner -- <dossier> <langue>`, `' + NPM + 'pauses -- <dossier> <langue> --ms=600`,',
-      '  `outils/whisper.cpp/main.exe -m outils/whisper.cpp/ggml-small.bin -f <wav 16 kHz> -l fr`, `studio/node_modules/.bin/remotion ffmpeg …`,',
+      '  `' + NPM + 'voix -- <dossier> <langue>`, `' + NPM + 'aligner -- <dossier> <langue>`, `' + NPM + 'pauses -- <dossier> <langue> --duree=61`,',
+      '  `outils/whisper.cpp/main.exe -m outils/whisper.cpp/ggml-small.bin -np -f <wav 16 kHz> -l fr`, `studio/node_modules/.bin/remotion ffmpeg -hide_banner -loglevel error …`,',
       '  `mkdir -p productions/…` et `cp productions/… productions/…` pour sauvegarder une prise, un fichier par commande, sans option (`cp -r` est refusé). Toute autre commande sera refusée.',
       BASH,
+      '- Voix trop courte (moins de 61 s quand le script vise 61 s ou plus) : `pauses … --duree=61` après l’alignement, et rien d’autre. Elle aère, ralentit un peu la voix si besoin et met les horodatages à jour : pas d’`atempo`, pas de coupe ni de retouche de mots.*.json à la main, pas de nouvel alignement ensuite. Si elle annonce qu’il manque encore du temps, dis-le dans ta note.',
       '- Quota Gemini : une seule requête par langue et par vidéo. Ne relance jamais la voix d’une langue déjà générée sans nécessité ; préfère l’assemblage de prises décrit dans le skill, sinon signale le problème.',
       '- Écris uniquement dans le dossier de la production.',
       "- Quand l'audio et l'alignement EN et FR sont prêts : appelle livrer (narration.*.json, motscles.json, fichiers audio), puis termine ton tour par deux phrases : ce qui est prêt, et ce que le monteur doit surveiller."
@@ -143,7 +144,7 @@ const ROLES = {
     interdits: ['Edit(studio/**)'],
     consigne: (owner) => communes('Bobine', 'la documentaliste', owner).concat([
       "- Ta part : le skill « medias » (s'il n'est pas disponible, lis .claude/skills/medias/SKILL.md et suis-le) : plan médias scène par scène dans medias.md, recherche sur internet, téléchargement, tri sur planches, découpe, crédits et bilan.",
-      '- Lis d’abord CHARTE.md (sections 2 et 3), script.md et sources.md. Écho enregistre la voix en même temps que toi : si audio/voix.en.meta.json existe, la durée de chaque scène y est ; sinon, compte environ 150 mots par minute d’après le script, avec une petite marge, sans attendre. Ne touche ni à audio/, ni aux narrations, ni à motscles.json.',
+      '- Lis d’abord CHARTE.md (sections 2 et 3), script.md et sources.md. Écho enregistre la voix en même temps que toi : si audio/voix.en.meta.json existe, la durée de chaque scène y est ; sinon, compte environ 165 mots par minute d’après le script anglais, avec une petite marge, sans attendre. Ne touche ni à audio/, ni aux narrations, ni à motscles.json.',
       '- Lance les commandes depuis la racine du studio, sous cette forme exacte, sans `cd` :',
       '  `' + NPM + 'chercher -- "<requête>"` (avec --commons pour les images de Wikimedia Commons, --sons pour les sons officiels du jeu sur son wiki), `' + NPM + 'image -- <url> <dossier>/medias/images/<nom>`,',
       '  `' + NPM + 'son -- <url du fichier audio | id YouTube> <dossier>/medias/sons/<nom>.wav [--debut=mm:ss --fin=mm:ss]`,',
@@ -170,7 +171,7 @@ const ROLES = {
       'Bash(' + NPM + 'musique8bit:*)', 'Bash(' + NPM + 'bruitages:*)'],
     consigne: (owner) => communes('Raccord', 'le monteur', owner).concat([
       '- Ta part : les étapes 5 à 8 du skill « produire » (lis .claude/skills/produire/SKILL.md) : composition Remotion et contrôle visuel, puis, après la relecture de Loupe, corrections, aperçus et validation 2. Le rendu final est calculé par Planètes pendant la validation.',
-      '- Pour commencer : `' + NPM + 'catalogue`, puis lis studio/CATALOGUE.md (scènes et réglages disponibles) et n’ouvre que le code des éléments que tu utilises. Les instants des mots sont dans audio/mots.<langue>.txt, bien plus court que le JSON. Si l’un des deux n’existe pas, le studio n’est pas à jour : lis src/ et le JSON.',
+      '- Pour commencer : `' + NPM + 'catalogue`, puis lis studio/CATALOGUE.md (le socle et une ligne par décor). Demande ensuite les réglages des décors retenus, tous en une fois : `' + NPM + 'catalogue -- NomA NomB`. N’ouvre le code d’un élément que pour le modifier, et une seule composition existante comme modèle. Les instants des mots sont dans audio/mots.<langue>.txt, bien plus court que le JSON. Si l’un des deux n’existe pas, le studio n’est pas à jour : lis src/ et le JSON.',
       '- La voix et l’alignement sont faits par Écho : ne les relance pas. Si l’audio pose problème, signale-le.',
       '- Écris dans studio/src/ (composition de la vidéo, scènes réutilisables, accessoire d’ARCA, déclaration dans Root.tsx) et dans le dossier de la production (musique.json…). Ne touche pas au pipeline.',
       '- Lance les commandes depuis la racine du studio, sous cette forme exacte, sans `cd` :',
@@ -313,7 +314,7 @@ function action(id, texte) {
 // ---------- Mesures : tokens, actions, temps de travail ----------
 // neufs : ce que Claude lit pour la première fois (entrée et mise en cache) + ce qu'il écrit.
 // cache : le contexte déjà connu, relu à chaque réponse ; il pèse bien moins sur l'abonnement, d'où le compte à part.
-// Chaque agent a les mesures de sa tâche (tache.mesure) ; tache.cumul porte celles des agents passés avant lui.
+// Chaque agent a les mesures de sa tâche (tache.mesure) ; tache.cumul porte celles des autres agents déjà passés.
 function mesureVide() { return { neufs: 0, cache: 0, actions: 0, ms: 0 }; }
 function ajouter(cible, m) { for (const k of Object.keys(m)) cible[k] = (cible[k] || 0) + m[k]; return cible; }
 function jourCourant() {
@@ -566,12 +567,14 @@ function echec(id, message) {
 }
 
 // ---------- La chaîne : un agent livre, le suivant prend le dossier ----------
-function copieTache(t) { return { id: t.id, sujet: t.sujet, titre: t.titre, dossier: t.dossier, phase: t.phase, relu: !!t.relu, note: t.note || '', montage: t.montage || '', remarque: t.remarque || '', sessionRaccord: t.sessionRaccord || null, cumul: ajouter(ajouter(mesureVide(), t.cumul || {}), t.mesure || {}) }; }
+// parts : ce que chaque agent a déjà mesuré sur ce dossier. Un agent qui le reprend (Raccord après la relecture)
+// continue son propre compte ; cumul ne porte alors que celui des autres, pour que le total reste juste.
+function copieTache(t, de) { return { parts: Object.assign({}, t.parts, { [de]: Object.assign(mesureVide(), t.mesure) }), id: t.id, sujet: t.sujet, titre: t.titre, dossier: t.dossier, phase: t.phase, relu: !!t.relu, note: t.note || '', montage: t.montage || '', remarque: t.remarque || '', sessionRaccord: t.sessionRaccord || null, cumul: ajouter(ajouter(mesureVide(), t.cumul || {}), t.mesure || {}) }; }
 function transmettre(de) {
   const src = agents[de], vers = suivants(de, src.tache);
   if (!vers.length) return;
   src.tache.transmis = true;
-  let t = copieTache(src.tache);
+  let t = copieTache(src.tache, de);
   const j = DUO[de] && jonctions[t.id];
   if (j) {
     j[de] = t;
@@ -579,7 +582,7 @@ function transmettre(de) {
     delete jonctions[t.id];
     const cumul = ajouter(ajouter(mesureVide(), j.echo.cumul), j.bobine.cumul);
     for (const k of Object.keys(j.cumul)) cumul[k] -= j.cumul[k]; // ce qui précède Écho et Bobine ne compte qu'une fois
-    t = Object.assign({}, j.bobine, { noteEcho: j.echo.note, cumul });
+    t = Object.assign({}, j.bobine, { noteEcho: j.echo.note, cumul, parts: Object.assign({}, j.echo.parts, j.bobine.parts) });
   }
   if (de === 'plume') jonctions[t.id] = { cumul: t.cumul, echo: null, bobine: null };
   if (de === 'loupe') { t.phase = 'corrections'; t.relu = true; }
@@ -598,9 +601,10 @@ function recevoir(id, t) {
 // Confie une tâche à un agent libre, avec son premier message. reprise : { id, texte } pour rouvrir une session
 // qui connaît déjà le dossier ; `brief` reste alors le message complet, si cette session ne repart pas.
 function confier(id, tache, brief, ligne, reprise) {
-  const a = agents[id];
+  const a = agents[id], deja = tache.parts && tache.parts[id];
   tuer(id);
-  Object.assign(a, { statut: 'travail', tache: Object.assign(tache, { debutA: Date.now(), mesure: mesureVide() }), validation: null, blocage: '', questions: [], sessionId: reprise ? reprise.id : null, reprise: reprise ? reprise.texte : '', rendu: null, erreur: '', livre: false, dernierTexte: '', brief, aEnvoyer: '' });
+  if (deja) { for (const k of Object.keys(deja)) tache.cumul[k] = (tache.cumul[k] || 0) - deja[k]; delete tache.parts[id]; }
+  Object.assign(a, { statut: 'travail', tache: Object.assign(tache, { debutA: Date.now(), mesure: Object.assign(mesureVide(), deja) }), validation: null, blocage: '', questions: [], sessionId: reprise ? reprise.id : null, reprise: reprise ? reprise.texte : '', rendu: null, erreur: '', livre: false, dernierTexte: '', brief, aEnvoyer: '' });
   journal(id, ligne, 'sujet');
   dire(id, reprise ? reprise.texte : brief);
 }
