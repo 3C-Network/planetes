@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('planetesAgents', {
   reprendre: (agent) => ipcRenderer.invoke('agents-reprendre', String(agent)),
   lancerMontage: () => ipcRenderer.invoke('agents-lancer'),
   modeleRaccord: (m) => ipcRenderer.invoke('agents-modele', String(m || '')),
+  seuil: (p) => ipcRenderer.invoke('agents-seuil', Number(p)),
+  ignorerSeuil: () => ipcRenderer.invoke('agents-ignorer-seuil'),
   ouvrir: (chemin) => ipcRenderer.invoke('agents-ouvrir', String(chemin)),
   choisirStudio: () => ipcRenderer.invoke('agents-choisir-studio'),
   onMaj: (cb) => { ipcRenderer.on('agents-maj', (_e, etat) => cb(etat)); }

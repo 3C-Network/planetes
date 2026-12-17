@@ -304,7 +304,7 @@ function ecrire() {
   try { fs.writeFileSync(ETAT_FICHIER(), JSON.stringify({ reglages, idees, quota, jour, jonctions, etalon, agents }, null, 1)); } catch (e) { console.log('[agents] enregistrement : ' + e.message); }
 }
 function instantane() {
-  return { pret, reglages: { studioDir: reglages.studioDir, modeleRaccord: reglages.modeleRaccord || '', chaine: reglages.chaine || '' }, chaines, production: reglages.production, idees, quota, jour: jourCourant(), jonctions, agents, ordre: ORDRE, taux: taux() };
+  return { pret, reglages: { studioDir: reglages.studioDir, modeleRaccord: reglages.modeleRaccord || '', chaine: reglages.chaine || '', seuil: seuil() }, seuilIgnore: seuilIgnore(fenetre5h()), budgetMontage: BUDGETS.raccord.limite, chaines, production: reglages.production, idees, quota, jour: jourCourant(), jonctions, agents, ordre: ORDRE, taux: taux() };
 }
 function diffuser() {
   enregistrer();
@@ -673,7 +673,7 @@ function confier(id, tache, brief, ligne, reprise) {
   if (id === 'raccord' && tache.modeleRaccord === undefined && tache.phase !== 'corrections') tache.modeleRaccord = reglages.modeleRaccord || '';
   Object.assign(a, { statut: 'travail', tache: Object.assign(tache, { debutA: Date.now(), mesure: Object.assign(mesureVide(), deja) }), validation: null, blocage: '', questions: [], sessionId: reprise ? reprise.id : null, reprise: reprise ? reprise.texte : '', rendu: null, erreur: '', livre: false, dernierTexte: '', brief, aEnvoyer: '' });
   journal(id, ligne, 'sujet');
-  dire(id, reprise ? reprise.texte : brief);
+  partir(id, reprise ? reprise.texte : brief);
 }
 function commencer(id, t) {
   const r = ROLES[id], s = t.sessionRaccord;
@@ -699,21 +699,96 @@ function suivantEnFile(id) {
   return true;
 }
 
+// ---------- Seuil : garder une part de la limite de 5 heures pour autre chose ----------
+// Arrivés au seuil choisi, les agents dorment jusqu'à la remise à zéro, comme à 100 % : l'action en cours est coupée,
+// leur session reste reprenable. Il porte sur tout le compte (votre usage de Claude compte aussi) et suit les relevés
+// envoyés par Claude : il peut être dépassé de quelques points. Le rendu final, sans IA, continue.
+const COUPE = 'Planètes t’a mis en pause : la part de la limite réservée aux agents était atteinte. L’action en cours a été coupée : vérifie ce qu’elle a laissé, puis reprends exactement où tu en étais.';
+function seuil() { return reglages.seuil || 1; }
+function fenetre5h() {
+  const w = quota && quota.fenetres && quota.fenetres.five_hour;
+  return w && typeof w.utilization === 'number' && (w.resetsAt || 0) * 1000 > Date.now() ? w : null;
+}
+// « Continuer quand même » ne vaut que pour la fenêtre où vous l'avez choisi.
+function seuilIgnore(w) { return !!(w && reglages.seuilIgnore && Math.abs(w.resetsAt - reglages.seuilIgnore) < 3600); }
+function plafond(w) { return seuilIgnore(w) ? 1 : seuil(); }
+function seuilAtteint() {
+  const w = fenetre5h();
+  return w && plafond(w) < 1 && w.utilization >= plafond(w) ? w : null;
+}
+function endormir(id, w, texte) {
+  const a = agents[id];
+  Object.assign(a, { statut: 'dort', seuil: true, aEnvoyer: texte, repriseA: w.resetsAt * 1000 });
+  journal(id, 'Seuil de ' + pourcent(seuil()) + ' de la limite atteint · reprise à ' + hhmm(new Date(a.repriseA)), 'alerte');
+  planifierReprise(id);
+}
+// Tout message à un agent passe par ici : au seuil, il attend avec l'agent.
+function partir(id, texte) {
+  const w = seuilAtteint();
+  agents[id].seuil = false;
+  if (!w) { dire(id, texte); return true; }
+  terminerProcessus(id);
+  endormir(id, w, texte);
+  return false;
+}
+function surveillerSeuil(id, etat) {
+  const w = agents[id].statut === 'travail' && procs[id] === etat && seuilAtteint();
+  if (!w) return;
+  tuer(id);
+  noterCout(id);
+  endormir(id, w, COUPE);
+}
+// Seuil relevé ou ignoré : ceux qu'il avait endormis repartent, et un montage retenu peut-être aussi.
+function reveiller() {
+  if (seuilAtteint()) return;
+  for (const id of ORDRE) {
+    const a = agents[id];
+    if (a.statut !== 'dort' || !a.seuil) continue;
+    clearTimeout(minuteurs[id]);
+    a.seuil = false;
+    quandSorti(id, () => {
+      if (a.statut !== 'dort' || a.seuil) return;
+      journal(id, 'Reprend le travail', 'info');
+      oublierPerimee(a);
+      envoyer(id, a.aEnvoyer || LEVEE);
+      diffuser();
+    });
+  }
+  if (!limiteHaute()) reprendreMontage();
+}
+function choisirSeuil(p) {
+  p = Math.round(Number(p) / 5) * 5;
+  if (!(p >= 10 && p <= 100)) return { ok: false, erreur: 'Choisissez un seuil entre 10 et 100 %.' };
+  reglages.seuil = p / 100;
+  reglages.seuilIgnore = 0;
+  reveiller();
+  diffuser();
+  return { ok: true };
+}
+function ignorerSeuil() {
+  const w = seuilAtteint();
+  if (w) reglages.seuilIgnore = w.resetsAt;
+  reveiller();
+  diffuser();
+  return { ok: true };
+}
+
 // ---------- Limite de 5 heures : ne pas commencer un montage qu'elle couperait ----------
 // Coupé au milieu, un montage reprend plus tard avec un cache expiré : toute sa conversation est alors renvoyée.
 // Il ne commence que si ce qui reste de la limite couvre le budget de Raccord. Sinon, il attend la remise à zéro ;
-// « Lancer maintenant » passe outre. Des corrections n'attendent jamais.
+// « Lancer maintenant » passe outre. Des corrections n'attendent jamais. Sous un seuil trop bas pour ce budget,
+// il commence au début d'une fenêtre (80 % du seuil encore libres), sinon il ne commencerait jamais.
 let tLimite = null;
 function limiteHaute() {
-  const w = quota && quota.fenetres && quota.fenetres.five_hour;
-  return w && 1 - w.utilization < BUDGETS.raccord.limite && (w.resetsAt || 0) * 1000 > Date.now() ? w : null;
+  const w = fenetre5h(), p = plafond(w);
+  return w && p - w.utilization < Math.min(BUDGETS.raccord.limite, p * 0.8) ? w : null;
 }
 function retenu(t) {
   const a = agents.raccord, w = limiteHaute();
   if (!w || t.phase === 'corrections' || t.sansAttendre) return false;
   const repriseA = w.resetsAt * 1000;
-  if (!a.limite) journal('raccord', 'Limite de 5 heures déjà utilisée à ' + Math.round(w.utilization * 100) + ' %, et un montage peut en prendre jusqu’à ' + pourcent(BUDGETS.raccord.limite) + ' : il attend ' + hhmm(new Date(repriseA)) + ', sauf si vous le lancez maintenant', 'alerte');
-  a.limite = { part: w.utilization, repriseA };
+  if (!a.limite) journal('raccord', 'Limite de 5 heures déjà utilisée à ' + Math.round(w.utilization * 100) + ' %, et un montage peut en prendre jusqu’à ' + pourcent(BUDGETS.raccord.limite) + (plafond(w) < 1 ? ', sous votre seuil de ' + pourcent(seuil()) : '') + ' : il attend ' + hhmm(new Date(repriseA)) + ', sauf si vous le lancez maintenant', 'alerte');
+  a.limite = { part: w.utilization, repriseA, seuil: plafond(w) };
   clearTimeout(tLimite);
   tLimite = setTimeout(reprendreMontage, Math.max(1000, repriseA - Date.now() + 60000));
   return true;
@@ -752,6 +827,8 @@ function lancerMontage() {
   const pb = controlerPret(); if (pb) return { ok: false, erreur: pb };
   if (!enMarche()) return { ok: false, erreur: 'Démarrez d’abord la production.' };
   journal('raccord', 'Montage lancé sans attendre', 'humain');
+  if (seuilAtteint()) ignorerSeuil(); // au seuil, le lancer, c'est l'ignorer
+  if (!a.limite) return { ok: true };
   t.sansAttendre = true;
   suivantEnFile('raccord');
   diffuser();
@@ -772,8 +849,7 @@ function envoyer(id, texte) {
   const a = agents[id];
   if (!enMarche()) { a.statut = 'pause'; a.aEnvoyer = texte; return true; }
   a.statut = 'travail'; a.aEnvoyer = '';
-  dire(id, texte);
-  return false;
+  return !partir(id, texte);
 }
 
 // ---------- Lecture du flux ----------
@@ -815,7 +891,7 @@ function evenement(id, e, etat) {
       else if (c.type === 'text' && c.text && c.text.trim()) a.dernierTexte = c.text.trim();
     }
     // Un agent qui livre ou demande une validation finit son tour : on ne l'arrête pas pour son budget à ce moment-là.
-    if (!e.message.content.some((c) => c.type === 'tool_use' && /^mcp__planetes__/.test(c.name))) surveillerBudget(id, etat);
+    if (!e.message.content.some((c) => c.type === 'tool_use' && /^mcp__planetes__/.test(c.name))) { surveillerBudget(id, etat); surveillerSeuil(id, etat); }
     diffuser();
     return;
   }
@@ -963,7 +1039,7 @@ function finDeTour(id, e) {
   if (e.is_error || e.subtype !== 'success') {
     const limite = (quota && quota.statut === 'rejected') || /limit|limite/i.test(texte);
     if (limite) {
-      a.statut = 'dort';
+      a.statut = 'dort'; a.seuil = false;
       a.repriseA = (quota && quota.repriseA) || Date.now() + 60 * 60 * 1000;
       journal(id, 'Limite de l’abonnement atteinte · reprise à ' + hhmm(new Date(a.repriseA)), 'alerte');
       if (a.reprise) a.aEnvoyer = a.reprise; // rien n'a encore été fait : même message à la reprise
@@ -1086,7 +1162,7 @@ function planifierReprise(id) {
   const dans = Math.max(5000, a.repriseA - Date.now() + 60000);
   minuteurs[id] = setTimeout(() => {
     if (agents[id].statut !== 'dort') return;
-    journal(id, 'Limite levée', 'info');
+    journal(id, a.seuil ? 'Limite remise à zéro' : 'Limite levée', 'info');
     oublierPerimee(agents[id]);
     envoyer(id, a.aEnvoyer || LEVEE);
     diffuser();
@@ -1211,6 +1287,19 @@ function chaineDuScript(abs) {
   const m = s.match(/Cha[iî]ne[^:\n]{0,4}:[\s*`_]*([a-z0-9][a-z0-9-]*)/i);
   return m ? m[1].toLowerCase() : '';
 }
+// Les rendus finaux d'une vidéo, un par langue : le plus récent, aperçus et rendus provisoires exclus.
+function finaux(abs, dossier) {
+  const l = {};
+  try {
+    for (const f of fs.readdirSync(path.join(abs, 'rendus'))) {
+      const m = f.match(/^[\w-]+\.([a-z]{2})(\.nouveau)?\.mp4$/);
+      if (!m) continue;
+      const t = fs.statSync(path.join(abs, 'rendus', f)).mtimeMs;
+      if (!l[m[1]] || t > l[m[1]].t) l[m[1]] = { langue: m[1], chemin: dossier + '/rendus/' + f, t };
+    }
+  } catch (e) { /* pas encore de rendu */ }
+  return Object.keys(l).sort().map((k) => ({ langue: k, chemin: l[k].chemin }));
+}
 function terminees() {
   const racine = reglages.studioDir && path.join(reglages.studioDir, 'productions');
   let noms = [];
@@ -1218,7 +1307,7 @@ function terminees() {
   // Les dossiers commencent par leur date : les plus récents d'abord.
   return { ok: true, videos: noms.sort().reverse().slice(0, 30).map((n) => {
     const abs = path.join(racine, n), cout = lireJson(path.join(abs, 'cout.json')) || {};
-    return { dossier: 'productions/' + n, titre: cout.titre || n, chaine: cout.chaine || chaineDuScript(abs), publiee: lireJson(path.join(abs, 'publiee.json')) || [] };
+    return { dossier: 'productions/' + n, titre: cout.titre || n, chaine: cout.chaine || chaineDuScript(abs), publiee: lireJson(path.join(abs, 'publiee.json')) || [], rendus: finaux(abs, 'productions/' + n) };
   }) };
 }
 const PLATEFORMES = ['TikTok', 'YouTube Shorts', 'Instagram'];
@@ -1497,6 +1586,8 @@ function demarrer() {
   ipcMain.handle('agents-reprendre', (_e, id) => (connu(id) ? reprendre(id) : { ok: false }));
   ipcMain.handle('agents-lancer', () => lancerMontage());
   ipcMain.handle('agents-modele', (_e, m) => choisirModele(m));
+  ipcMain.handle('agents-seuil', (_e, p) => choisirSeuil(p));
+  ipcMain.handle('agents-ignorer-seuil', () => ignorerSeuil());
   ipcMain.handle('agents-ouvrir', (_e, rel) => {
     const abs = dansStudio(rel);
     if (!abs || !fs.existsSync(abs)) return { ok: false, erreur: 'Fichier introuvable.' };

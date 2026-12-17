@@ -639,7 +639,7 @@ var OFFICE = (function () {
         if (a.statut === 'bloque') return { main: (a.questions || []).length ? 'Vous pose une question' : 'A besoin de votre réponse', sub: a.blocage || '', st: 'err', pill: (a.questions || []).length ? 'Question' : '' };
         if (a.statut === 'erreur') return { main: 'S’est arrêté sur une erreur', sub: a.erreur || '', st: 'err' };
         if (a.statut === 'pause' || a.statut === 'interrompu') return { main: 'En pause · reprend au démarrage', sub: title, st: 'pause' };
-        if (a.statut === 'dort') return { main: 'Limite de l’abonnement atteinte', sub: a.repriseA ? 'Reprise vers ' + hhmm(a.repriseA) : '', st: 'sleep' };
+        if (a.statut === 'dort') return { main: a.seuil ? 'Votre seuil de limite est atteint' : 'Limite de l’abonnement atteinte', sub: a.repriseA ? 'Reprise vers ' + hhmm(a.repriseA) : '', st: 'sleep' };
         var f = (a.file || [])[0];
         if (a.limite && f) return { main: 'Attend la remise à zéro de la limite, vers ' + hhmm(a.limite.repriseA), sub: intitule(f), st: 'wait', pill: 'Retenu' };
         return { main: f ? 'Dossier en attente : « ' + intitule(f) + ' »' : AGT[aid].idle, sub: f && !o.running ? 'Démarrez la production pour qu’il s’y mette' : '', st: 'idle' };
@@ -820,6 +820,9 @@ var OFFICE = (function () {
       return vs.map(function (v, i) {
         return '<div class="card"><div class="card-h"><div><b>' + esc(v.titre) + '</b><span>' + esc((v.chaine || 'chaîne inconnue') + ' · ' + v.dossier.split('/').pop()) + '</span></div></div>' +
           '<div class="files">' + boutonMd(v.dossier + '/script.md') + boutonMd(v.dossier + '/publication.md') + '</div>' +
+          '<div class="files">' + (v.rendus || []).map(function (r) { return '<button class="file filebtn" data-open="' + esc(r.chemin) + '" title="Ouvrir la vidéo finale">▶ Vidéo ' + esc(r.langue.toUpperCase()) + '</button>'; }).join('') +
+            '<button class="file filebtn" data-open="' + esc(v.dossier) + '" title="Ouvrir dans l’explorateur de fichiers">Ouvrir le dossier</button></div>' +
+          ((v.rendus || []).length ? '' : '<div class="hint">Aucune vidéo finale dans ce dossier.</div>') +
           (v.publiee.length ? '<ul class="ideas pubs">' + v.publiee.map(function (p, n) { return '<li><span>' + esc(p.plateforme + ' · ' + p.langue + ' · ' + p.date) + '<br><em>' + esc(p.lien) + '</em></span><button class="x" data-rmpub="' + i + ':' + n + '" aria-label="Retirer cette publication">×</button></li>'; }).join('') + '</ul>'
             : '<div class="hint">Pas encore marquée comme publiée.</div>') +
           '<details class="dire" data-open="pub-' + esc(v.dossier) + '"><summary>Marquer comme publiée</summary>' +
@@ -859,6 +862,8 @@ var OFFICE = (function () {
           } else if (a.statut === 'bloque') {
             foot = AGENTS.formulaire(aid, a, m.def.name, 'pn') +
               '<div class="row2"><button class="btn primary" data-reply="' + aid + '"' + (block ? ' disabled' : '') + '>Envoyer</button><button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button></div>';
+          } else if (a.statut === 'dort' && a.seuil) {
+            foot = '<div class="hint">Les agents s’arrêtent à ' + Math.round(snap().reglages.seuil * 100) + ' % de la limite de 5 heures, comme vous l’avez choisi. ' + esc(m.def.name) + ' reprendra tout seul à la remise à zéro.</div><div class="row2"><button class="btn primary" data-outre' + (block ? ' disabled' : '') + '>Continuer quand même</button><button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button></div>';
           } else if (a.statut === 'erreur' || a.statut === 'dort') {
             foot = '<div class="row2">' + (a.sessionId && !block ? '<button class="btn primary" data-resume="' + aid + '">Réessayer</button>' : '') + '<button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button></div>';
           } else if (a.statut === 'pause' || a.statut === 'interrompu') {
@@ -866,7 +871,7 @@ var OFFICE = (function () {
           } else if (a.statut === 'travail' && a.rendu) {
             foot = '<div class="hint">Raccord a fini sa part : Planètes calcule la version finale, puis transmet le dossier à Buzz.</div><button class="btn second" data-stop="' + aid + '">Abandonner la tâche</button>';
           } else if (a.limite) {
-            foot = '<div class="hint">Limite de 5 heures déjà utilisée à ' + Math.round(a.limite.part * 100) + ' %. Un montage coupé par la limite coûte bien plus cher à reprendre : il partira tout seul à la remise à zéro.</div><button class="btn primary" data-lancer' + (block ? ' disabled' : '') + '>Lancer maintenant</button>';
+            foot = '<div class="hint">Limite de 5 heures déjà utilisée à ' + Math.round(a.limite.part * 100) + ' %' + (a.limite.seuil < 1 ? ', pour un seuil de ' + Math.round(a.limite.seuil * 100) + ' %' : '') + '. Un montage coupé par la limite coûte bien plus cher à reprendre : il partira tout seul à la remise à zéro.</div><button class="btn primary" data-lancer' + (block ? ' disabled' : '') + '>Lancer maintenant</button>';
           } else if (a.statut === 'travail') {
             foot = parler(aid, a, m.def.name, block);
           } else if (aid === 'plume') {
@@ -989,6 +994,7 @@ var OFFICE = (function () {
       if (qq('[data-lancer]')) qq('[data-lancer]').addEventListener('click', function () { act(AP.lancerMontage(), function () { hooks.toast('Raccord commence le montage'); }); });
       if (qq('[data-modele]')) qq('[data-modele]').addEventListener('change', function (e) { act(AP.modeleRaccord(e.target.value), function () { hooks.toast('Modèle de Raccord enregistré'); }); });
       each('[data-stop]', function (b) { b.addEventListener('click', function () { act(AP.arreter(b.getAttribute('data-stop')), function () { hooks.toast('Tâche abandonnée'); }); }); });
+      if (qq('[data-outre]')) qq('[data-outre]').addEventListener('click', function () { act(AP.ignorerSeuil(), function () { hooks.toast('Seuil ignoré jusqu’à la remise à zéro'); }); });
       each('[data-resume]', function (b) { b.addEventListener('click', function () { act(AP.reprendre(b.getAttribute('data-resume'))); }); });
       each('[data-reply]', function (b) { b.addEventListener('click', AGENTS.brancher(pn, b.getAttribute('data-reply'), hooks.toast)); });
       var parle = function (attr, vide, envoi, dit) {
@@ -1016,7 +1022,7 @@ var OFFICE = (function () {
         b.addEventListener('click', function () {
           var p = byId(b.getAttribute('data-rok')); if (!p || !p.validAgent) return;
           var k = 'remarque-' + p.id, aid = p.validAgent;
-          act(AP.valider(aid, 'ok', val(k)), function (r) { clear(k); hooks.toast((aid === 'plume' ? 'Script validé' : 'Aperçu validé') + (r && r.differe ? ' · transmis au démarrage' : '')); });
+          act(AP.valider(aid, 'ok', val(k)), function (r) { clear(k); hooks.toast((aid === 'plume' ? 'Script validé' : 'Aperçu validé') + (r && r.differe ? ' · transmis à la reprise' : '')); });
         });
       });
       each('[data-rfix]', function (b) {
@@ -1024,7 +1030,7 @@ var OFFICE = (function () {
           var p = byId(b.getAttribute('data-rfix')); if (!p || !p.validAgent) return;
           var k = 'remarque-' + p.id, aid = p.validAgent;
           if (!val(k)) { hooks.toast('Écrivez d’abord ce qu’il faut corriger'); var e = q('[data-keep="' + k + '"]'); if (e) e.focus(); return; }
-          act(AP.valider(aid, 'corriger', val(k)), function (r) { clear(k); hooks.toast('Corrections envoyées à ' + memberName(aid) + (r && r.differe ? ' · au démarrage' : '')); });
+          act(AP.valider(aid, 'corriger', val(k)), function (r) { clear(k); hooks.toast('Corrections envoyées à ' + memberName(aid) + (r && r.differe ? ' · à la reprise' : '')); });
         });
       });
       each('[data-open]', function (b) { if (b.tagName === 'BUTTON') b.addEventListener('click', function () { act(AP.ouvrir(b.getAttribute('data-open'))); }); });

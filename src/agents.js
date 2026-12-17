@@ -22,7 +22,11 @@ var AGENTS = (function () {
     var tx = snap && snap.taux, p = tx && poids ? poids * tx : 0;
     return p ? '≈ ' + (p < 0.01 ? 'moins de 1' : Math.round(p * 100)) + ' % de la limite' : '';
   }
-  function modele(m) { return /opus/i.test(m) ? 'Opus' : /sonnet/i.test(m) ? 'Sonnet' : /haiku/i.test(m) ? 'Haiku' : m || ''; }
+  // « claude-opus-5-5 » → « Opus 5.5 ». Un nom d'une autre forme reste tel quel.
+  function modele(m) {
+    var r = String(m || '').match(/^claude-([a-z]+)(?:-(\d{1,2}))?(?:-(\d{1,2}))?(?![\da-z])/i);
+    return r ? r[1].charAt(0).toUpperCase() + r[1].slice(1) + (r[2] ? ' ' + r[2] + (r[3] ? '.' + r[3] : '') : '') : String(m || '');
+  }
   // Le rendu final, calculé par Planètes pendant que vous regardez l'aperçu.
   function rendu(r) {
     if (!r) return '';
@@ -95,7 +99,7 @@ var AGENTS = (function () {
       api.repondre(aid, l.join('\n')).then(function (r) {
         if (r && r.ok === false) return dire(r.erreur || 'La réponse n’est pas partie');
         delete brouillons[aid];
-        dire(r && r.differe ? 'Réponse gardée : elle partira au démarrage' : 'Réponse envoyée');
+        dire(r && r.differe ? 'Réponse gardée : elle partira à la reprise' : 'Réponse envoyée');
         if (fait) fait();
       }).catch(function (e) { dire('Erreur : ' + e.message); });
     };

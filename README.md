@@ -96,6 +96,7 @@ ceux des productions et la charte de sa chaîne. Si un agent a modifié le fichi
 rouvrez-le, puis refaites vos changements. Les autres fichiers (vidéos, JSON) s'ouvrent toujours avec Windows.
 
 **Vidéos terminées** (tableau de bord) : les vidéos dont Buzz a écrit le kit de publication, les plus récentes d'abord.
+**Vidéo EN**, **Vidéo FR** et **Ouvrir le dossier** ouvrent les rendus finaux avec Windows.
 **Marquer comme publiée** note la plateforme, la langue, le lien et la date de chaque mise en ligne, avec la chaîne, dans
 `publiee.json` du dossier de la production : c'est ce que le bilan comparera.
 
@@ -104,6 +105,11 @@ l'écran reste aussi allumé). Quand plus rien ne tourne, il retrouve ses régla
 
 **Vidéo finale** : l'appli la calcule elle-même, sans IA, dès que l'aperçu attend votre validation. Validé, le dossier part chez
 Buzz dès qu'elle est prête ; refusé, le calcul s'arrête et ses fichiers sont supprimés. Elle n'est jamais livrée sans votre accord.
+
+**Seuil des agents** : dans la pastille des métriques, un curseur sur la barre des 5 heures fixe la part de la limite que les
+agents peuvent utiliser. Au seuil, ils dorment jusqu'à la remise à zéro, comme à 100 %, et leur session reprend où elle en était.
+**Continuer quand même** ignore le seuil jusqu'à la remise à zéro. Il porte sur tout votre compte Claude, votre propre usage compris,
+et suit les relevés de Claude : il peut être dépassé de quelques points. Plus il est bas, plus tôt un montage est retenu (ci-dessous).
 
 **Limite bien entamée** : un nouveau montage ne commence que s'il reste assez de la limite de 5 heures pour couvrir le budget
 de Raccord (45 % aujourd'hui) ; sinon, il attend sa remise à zéro. Une fenêtre propose de le lancer quand même (aussi dans le panneau de Raccord).
@@ -162,7 +168,7 @@ Sans configuration, l'appli tourne en **mode démo**. Une fois `src/config.js` r
 
 | Commande | Rôle |
 | --- | --- |
-| `npm test` | Teste le superviseur (file d'idées, Démarrer / Arrêter, reprise, questions, corrections, rendu final, limite, budgets, coût par vidéo, modèle de Raccord) avec un faux `claude` et un faux rendu, sans abonnement |
+| `npm test` | Teste le superviseur (file d'idées, Démarrer / Arrêter, reprise, questions, corrections, rendu final, limite, seuil, budgets, coût par vidéo, modèle de Raccord) avec un faux `claude` et un faux rendu, sans abonnement |
 | `npx electron dev/capture.js <scenario.json>` | Captures d'écran d'un scénario (voir l'en-tête du fichier) ; `"agents": true` branche le vrai superviseur sur le faux `claude`, `"etat"` complète l'état de départ |
 | ouvrir `dev/demo.html` | Démo sans Supabase |
 | ouvrir `dev/qg-fake.html` | Présence à plusieurs onglets avec un faux Supabase (`pierre@demo.test`, `membre2@demo.test`, `membre3@demo.test`) |
