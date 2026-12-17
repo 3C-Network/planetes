@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('planetesAgents', {
   terminees: () => ipcRenderer.invoke('agents-terminees'),
   marquerPubliee: (dossier, e) => ipcRenderer.invoke('agents-publiee', String(dossier || ''), {
     chaine: String(e.chaine || ''), plateforme: String(e.plateforme || ''), langue: String(e.langue || ''), lien: String(e.lien || ''), date: String(e.date || '') }),
+  retravailler: (dossier, mode, remarques) => ipcRenderer.invoke('agents-retravailler', String(dossier || ''), mode === 'script' ? 'script' : 'montage', String(remarques || '')),
+  revenirVersion: (dossier) => ipcRenderer.invoke('agents-revenir', String(dossier || '')),
   retirerPubliee: (dossier, n) => ipcRenderer.invoke('agents-retirer-publiee', String(dossier || ''), Number(n)),
   lireMd: (rel) => ipcRenderer.invoke('agents-lire-md', String(rel || '')),
   ecrireMd: (rel, texte, mtime) => ipcRenderer.invoke('agents-ecrire-md', String(rel || ''), String(texte), Number(mtime)),

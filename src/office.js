@@ -634,7 +634,7 @@ var OFFICE = (function () {
         var aid = AGENT_OF[m.id], a = ag(aid), title = a.tache ? intitule(a.tache) : '';
         var lastMsg = (a.journal || []).filter(function (l) { return l.genre === 'journal'; }).slice(-1)[0];
         if (a.statut === 'travail' && a.rendu) return { main: 'Vidéo validée' + (title ? ' : « ' + title + ' »' : ''), sub: AGENTS.rendu(a.rendu), st: 'work' };
-        if (a.statut === 'travail') return { main: (aid === 'raccord' && a.tache && a.tache.phase === 'rendu-final' ? 'Fait le rendu final' : aid === 'raccord' && a.tache && a.tache.phase === 'corrections' ? 'Applique la relecture de Loupe' : AGT[aid].verb) + (title ? ' « ' + title + ' »' : ''), sub: lastMsg ? lastMsg.texte : 'Se met au travail…', st: 'work', since: a.tache && a.tache.debutA };
+        if (a.statut === 'travail') return { main: (aid === 'raccord' && a.tache && a.tache.phase === 'rendu-final' ? 'Fait le rendu final' : aid === 'raccord' && a.tache && a.tache.phase === 'retouche' ? 'Retouche la vidéo' : aid === 'raccord' && a.tache && a.tache.phase === 'corrections' ? 'Applique la relecture de Loupe' : AGT[aid].verb) + (title ? ' « ' + title + ' »' : ''), sub: lastMsg ? lastMsg.texte : 'Se met au travail…', st: 'work', since: a.tache && a.tache.debutA };
         if (a.statut === 'attente') return { main: 'Attend votre validation ' + (aid === 'plume' ? 'du script' : 'de l’aperçu'), sub: title, st: 'wait' };
         if (a.statut === 'bloque') return { main: (a.questions || []).length ? 'Vous pose une question' : 'A besoin de votre réponse', sub: a.blocage || '', st: 'err', pill: (a.questions || []).length ? 'Question' : '' };
         if (a.statut === 'erreur') return { main: 'S’est arrêté sur une erreur', sub: a.erreur || '', st: 'err' };
@@ -813,18 +813,34 @@ var OFFICE = (function () {
     // ----- Vidéos terminées : marquer comme publiée (chaîne, plateforme, langue, lien, date) -----
     function chargerVideos() { if (AP) act(AP.terminees(), function (r) { if (ui.mode === 'pub') { ui.videos = r.videos; o.dirty = true; last.body = ''; } }); }
     function aujourdhui() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    function boutonsVideo(l) { return (l || []).map(function (r) { return '<button class="file filebtn" data-open="' + esc(r.chemin) + '" title="Ouvrir la vidéo finale">▶ Vidéo ' + esc(r.langue.toUpperCase()) + '</button>'; }).join(''); }
+    // Retravailler une vidéo finie : retoucher le montage (Raccord) ou repartir du script (Plume).
+    function vueReprise(v, i) {
+      var anc = v.anciennes || [], fini = (v.rendus || []).length > 0, h = '';
+      if (v.enCours) h += '<div class="hint"><b>Version ' + v.version + ' en préparation.</b> L’ancienne reste disponible ci-dessous.</div>';
+      else if (!fini && anc.length) h += '<div class="hint">La version ' + v.version + ' a été abandonnée avant la fin.</div><div class="row2"><button class="btn second" data-revenir="' + i + '">Revenir à la version ' + anc[0].version + '</button></div>';
+      else if (fini) h += '<details class="dire" data-open="repr-' + esc(v.dossier) + '"><summary>Retravailler cette vidéo</summary>' +
+        '<textarea class="field" data-keep="repr-' + i + '" rows="3" placeholder="Ce qui n’a pas marché, et ce que vous voulez changer" aria-label="Remarques pour la nouvelle version"></textarea>' +
+        '<div class="row2"><button class="btn primary" data-reprise="' + i + ':montage">Retoucher le montage</button><button class="btn second" data-reprise="' + i + ':script">Repartir du script</button></div>' +
+        '<div class="hint"><b>Retoucher le montage</b> : Raccord corrige les images, le rythme ou les sons ; le script et la voix ne changent pas. <b>Repartir du script</b> : Plume le réécrit, puis toute la chaîne refait la vidéo avec les médias déjà trouvés. La version actuelle est gardée.' +
+          (v.publiee.length ? ' Pour republier, passez l’ancienne en privé plutôt que de la supprimer : ses chiffres restent.' : '') + '</div></details>';
+      return h + anc.map(function (a) {
+        var d = v.dossier + '/versions/v' + a.version;
+        return '<div class="files anc"><span class="hint">Version ' + a.version + '</span>' + boutonsVideo(a.rendus) + boutonMd(d + '/script.md') + boutonMd(d + '/publication.md') + '</div>';
+      }).join('');
+    }
     function vueVideos() {
       var vs = ui.videos;
       if (!vs) return '<div class="empty">Chargement…</div>';
       if (!vs.length) return '<div class="empty">Aucune vidéo terminée pour l’instant. Une vidéo arrive ici quand Buzz a écrit son kit de publication.</div>';
       return vs.map(function (v, i) {
-        return '<div class="card"><div class="card-h"><div><b>' + esc(v.titre) + '</b><span>' + esc((v.chaine || 'chaîne inconnue') + ' · ' + v.dossier.split('/').pop()) + '</span></div></div>' +
+        return '<div class="card"><div class="card-h"><div><b>' + esc(v.titre) + '</b><span>' + esc((v.chaine || 'chaîne inconnue') + (v.version > 1 ? ' · version ' + v.version : '') + ' · ' + v.dossier.split('/').pop()) + '</span></div></div>' +
           '<div class="files">' + boutonMd(v.dossier + '/script.md') + boutonMd(v.dossier + '/publication.md') + '</div>' +
-          '<div class="files">' + (v.rendus || []).map(function (r) { return '<button class="file filebtn" data-open="' + esc(r.chemin) + '" title="Ouvrir la vidéo finale">▶ Vidéo ' + esc(r.langue.toUpperCase()) + '</button>'; }).join('') +
+          '<div class="files">' + boutonsVideo(v.rendus) +
             '<button class="file filebtn" data-open="' + esc(v.dossier) + '" title="Ouvrir dans l’explorateur de fichiers">Ouvrir le dossier</button></div>' +
-          ((v.rendus || []).length ? '' : '<div class="hint">Aucune vidéo finale dans ce dossier.</div>') +
-          (v.publiee.length ? '<ul class="ideas pubs">' + v.publiee.map(function (p, n) { return '<li><span>' + esc(p.plateforme + ' · ' + p.langue + ' · ' + p.date) + '<br><em>' + esc(p.lien) + '</em></span><button class="x" data-rmpub="' + i + ':' + n + '" aria-label="Retirer cette publication">×</button></li>'; }).join('') + '</ul>'
-            : '<div class="hint">Pas encore marquée comme publiée.</div>') +
+          ((v.rendus || []).length || (v.anciennes || []).length ? '' : '<div class="hint">Aucune vidéo finale dans ce dossier.</div>') +
+          (v.publiee.length ? '<ul class="ideas pubs">' + v.publiee.map(function (p, n) { return '<li><span>' + esc(p.plateforme + ' · ' + p.langue + ' · ' + p.date + (v.version > 1 ? ' · version ' + (p.version || 1) : '')) + '<br><em>' + esc(p.lien) + '</em></span><button class="x" data-rmpub="' + i + ':' + n + '" aria-label="Retirer cette publication">×</button></li>'; }).join('') + '</ul>'
+            : '<div class="hint">Pas encore marquée comme publiée.</div>') + vueReprise(v, i) +
           '<details class="dire" data-open="pub-' + esc(v.dossier) + '"><summary>Marquer comme publiée</summary>' +
             '<div class="row2"><select class="field court" data-pf="' + i + '" aria-label="Plateforme"><option>TikTok</option><option>YouTube Shorts</option><option>Instagram</option></select>' +
             '<select class="field court" data-lg="' + i + '" aria-label="Langue"><option>FR</option><option>EN</option></select></div>' +
@@ -897,7 +913,7 @@ var OFFICE = (function () {
         body = vc.body; foot = vc.foot;
       } else if (ui.mode === 'pub') {
         head = back + '<div class="who"><div><div class="eyebrow">Pour le bilan</div><h2>Vidéos terminées</h2></div></div>' +
-          '<div class="now"><span>Notez chaque mise en ligne : chaîne, plateforme, langue, lien et date. C’est ce que le bilan comparera.</span></div>';
+          '<div class="now"><span>Ouvrez-les, retravaillez-les, et notez chaque mise en ligne (chaîne, plateforme, langue, lien, date) : c’est ce que le bilan comparera.</span></div>';
         body = vueVideos();
       } else if (ui.mode === 'md') {
         var mdf = ui.md;
@@ -1057,6 +1073,17 @@ var OFFICE = (function () {
           act(AP.marquerPubliee(v.dossier, { chaine: v.chaine, plateforme: champ('data-pf'), langue: champ('data-lg'), lien: val('lien-' + i), date: champ('data-dt') }),
             function (r) { clear('lien-' + i); ui.videos = r.videos; o.dirty = true; last.body = ''; hooks.toast('Publication notée'); });
         });
+      });
+      var listeVideos = function (r) { ui.videos = r.videos; o.dirty = true; last.body = ''; };
+      each('[data-reprise]', function (b) {
+        b.addEventListener('click', function () {
+          var x = b.getAttribute('data-reprise').split(':'), k = 'repr-' + x[0], t = val(k);
+          if (!t) { hooks.toast('Écrivez d’abord ce qu’il faut changer'); var e = q('[data-keep="' + k + '"]'); if (e) e.focus(); return; }
+          act(AP.retravailler(ui.videos[x[0]].dossier, x[1], t), function (r) { clear(k); listeVideos(r); hooks.toast(x[1] === 'script' ? 'Nouvelle version confiée à Plume' : 'Nouvelle version confiée à Raccord'); });
+        });
+      });
+      each('[data-revenir]', function (b) {
+        b.addEventListener('click', function () { act(AP.revenirVersion(ui.videos[b.getAttribute('data-revenir')].dossier), function (r) { listeVideos(r); hooks.toast('L’ancienne version a repris sa place'); }); });
       });
       each('[data-rmpub]', function (b) {
         b.addEventListener('click', function () {

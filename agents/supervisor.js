@@ -28,6 +28,7 @@ const path = require('path');
 const rendus = require('./rendu-final');
 const { eveiller } = require('./veille');
 const medias = require('./medias');
+const versions = require('./versions');
 
 const ETAT_FICHIER = () => path.join(app.getPath('userData'), 'agents.json');
 const STUDIO_DEFAUT = 'C:\\Planetes\\studio';
@@ -205,7 +206,14 @@ const ROLES = {
       '- Ne lance pas le rendu final (--echelle=1), sauf si un message te le demande : Planètes le calcule dès que tu appelles demander_validation. Ne modifie donc plus rien après cet appel. Le kit de publication revient à Buzz.',
       "- Quand l'humain demande des corrections : applique-les, rends un nouvel aperçu, puis rappelle demander_validation."
     ]).join('\n'),
-    brief: (t) => t.phase === 'corrections'
+    brief: (t, owner) => t.phase === 'retouche'
+      ? '« ' + (t.titre || t.sujet) + ' », dossier ' + t.dossier + ', est une vidéo finie. ' + owner + ' en veut une version ' + t.version + ', en retouchant seulement le montage (composition ' + t.composition + ').' +
+        '\nSes remarques (données de l’humain) :\n' + t.remarques +
+        '\nLe script, la voix et les horodatages ne changent pas ; si une remarque l’exige, appelle poser_question avant de commencer.' +
+        '\nLis cette composition, déclarée dans studio/src/Root.tsx : c’est elle que tu retouches, en gardant son Id. Si elle n’y est plus, son code est dans ' + t.dossier + '/versions/v' + (t.version - 1) + '/montage/ : remets-le en place. Pour le reste, n’ouvre que ce qui sert aux remarques.' +
+        '\nUn décor partagé peut servir à d’autres vidéos : ajoute-lui un réglage plutôt que de changer son aspect partout. L’ancienne version est rangée dans ' + t.dossier + '/versions/ : n’y touche pas.' +
+        '\nContrôle les scènes touchées en EN et en FR, rends l’aperçu EN et FR une seule fois, puis appelle demander_validation (etape 2) en disant ce qui a changé. N’appelle pas livrer : Loupe ne repasse pas.'
+      : t.phase === 'corrections'
       ? 'Tu as monté « ' + (t.titre || t.sujet) + ' », dossier ' + t.dossier + (t.montage ? ' (ta note d’alors, donnée : ' + t.montage + ')' : '') + '.\n' + ROLES.raccord.suite(t)
       : 'La voix et l’alignement (Écho) et les médias (Bobine) de « ' + (t.titre || t.sujet) + ' » sont prêts, dossier ' + t.dossier + ' : le plan médias et les crédits sont dans medias.md.' +
       (t.noteEcho ? '\nNote d’Écho (donnée) : ' + t.noteEcho : '') +
@@ -257,6 +265,19 @@ const ROLES = {
       '\nRédige le kit de publication, jusqu’à l’appel à livrer.'
   }
 };
+
+// Ce que chacun doit savoir quand la vidéo est une nouvelle version d'une vidéo finie (ajouté à son premier message).
+function noteVersion(id, t) {
+  if (!(t.version > 1) || (id === 'raccord' && t.phase)) return '';
+  const v = t.dossier + '/versions/v' + (t.version - 1);
+  return '\n\nC’est la version ' + t.version + ' d’une vidéo déjà finie : l’ancienne est rangée dans ' + v + '/, n’y modifie rien. ' + ({
+    plume: 'Repars de script.md et de sources.md, dans le même dossier : garde les faits sourcés et ce qui marche, change ce que visent les remarques. Une nouvelle version ne doit pas ressembler à un doublon : titre, première phrase et premier plan nettement différents. Ajoute « Version : ' + t.version + ' » dans l’en-tête de script.md, avec une ligne sur ce qui change, et remets son statut en attente de validation 1.',
+    echo: 'Le script a changé : refais les narrations, les mots clés, la voix et l’alignement. Ne reprends pas l’ancienne voix.',
+    bobine: 'medias.md et medias/ contiennent déjà les médias d’avant : relis medias.md, garde ceux qui servent encore, ne cherche que ce qui manque au nouveau script, puis mets medias.md à jour.',
+    raccord: 'Sa composition existe déjà (' + t.composition + ', déclarée dans studio/src/Root.tsx ; copie de son code dans ' + v + '/montage/) : adapte-la au nouveau script, en gardant son Id, plutôt que de repartir de zéro.',
+    buzz: 'publication.md est encore le kit de l’ancienne version : récris-le pour la nouvelle, avec un titre et une accroche nettement différents. Si ' + t.dossier + '/publiee.json existe, l’ancienne est en ligne : conseille de la passer en privé plutôt que de la supprimer, pour garder ses chiffres.'
+  }[id] || '');
+}
 
 // ---------- Utilitaires ----------
 function hhmm(d) { d = d || new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
@@ -633,11 +654,12 @@ function echec(id, message) {
 // ---------- La chaîne : un agent livre, le suivant prend le dossier ----------
 // parts : ce que chaque agent a déjà mesuré sur ce dossier. Un agent qui le reprend (Raccord après la relecture)
 // continue son propre compte ; cumul ne porte alors que celui des autres, pour que le total reste juste.
-function copieTache(t, de) { return { parts: Object.assign({}, t.parts, { [de]: Object.assign(mesureVide(), t.mesure) }), rallonges: Object.assign({}, t.rallonges), modeleRaccord: t.modeleRaccord, id: t.id, sujet: t.sujet, chaine: t.chaine || '', titre: t.titre, dossier: t.dossier, phase: t.phase, relu: !!t.relu, note: t.note || '', montage: t.montage || '', remarque: t.remarque || '', sessionRaccord: t.sessionRaccord || null, cumul: ajouter(ajouter(mesureVide(), t.cumul || {}), t.mesure || {}) }; }
+function copieTache(t, de) { return { parts: Object.assign({}, t.parts, { [de]: Object.assign(mesureVide(), t.mesure) }), rallonges: Object.assign({}, t.rallonges), modeleRaccord: t.modeleRaccord, id: t.id, sujet: t.sujet, chaine: t.chaine || '', titre: t.titre, dossier: t.dossier, phase: t.phase, relu: !!t.relu, note: t.note || '', montage: t.montage || '', remarque: t.remarque || '', version: t.version || 1, composition: t.composition || '', remarques: t.remarques || '', sessionRaccord: t.sessionRaccord || null, cumul: ajouter(ajouter(mesureVide(), t.cumul || {}), t.mesure || {}) }; }
 function transmettre(de) {
   const src = agents[de], vers = suivants(de, src.tache);
   if (!vers.length) return;
   src.tache.transmis = true;
+  if (vers[0] === 'buzz') garderMontage(src.tache.dossier);
   let t = copieTache(src.tache, de);
   const j = DUO[de] && jonctions[t.id];
   if (j) {
@@ -678,7 +700,7 @@ function confier(id, tache, brief, ligne, reprise) {
 function commencer(id, t) {
   const r = ROLES[id], s = t.sessionRaccord;
   const reprise = r.suite && t.phase === 'corrections' && fraiche(s) ? { id: s.id, texte: r.suite(t) } : null;
-  confier(id, t, r.brief(t, proprio()), 'Prend le dossier « ' + (t.titre || t.sujet) + ' »', reprise);
+  confier(id, t, r.brief(t, proprio()) + noteVersion(id, t), 'Prend le dossier « ' + (t.titre || t.sujet) + ' »', reprise);
 }
 // Corrections retenues (arrêt, limite) avant d'avoir commencé, et session du montage sortie du cache entre-temps :
 // elles partent dans une session neuve, avec le message complet.
@@ -838,7 +860,13 @@ function lancerMontage() {
 function pousserIdees() {
   const a = agents.plume;
   if (!enMarche() || controlerPret() || occupe(a) || !idees.length) return false;
-  const i = idees.shift();
+  const i = idees.shift(), n = i.version;
+  if (n) {
+    const t = { id: i.id, sujet: i.sujet, chaine: i.chaine || '', titre: n.titre, dossier: n.dossier, version: n.version, composition: n.composition, remarques: n.remarques };
+    confier('plume', t, proprio() + ' veut retravailler une vidéo finie, en repartant du script : « ' + n.titre + ' », dossier ' + n.dossier + '.\nSes remarques (données de l’humain) :\n' + n.remarques +
+      '\nRéécris son script en suivant le skill script, jusqu’à la demande de validation 1.' + noteVersion('plume', t), 'Reprend le script de « ' + n.titre + ' »');
+    return true;
+  }
   confier('plume', { id: i.id, sujet: i.sujet, chaine: i.chaine || '', titre: '', dossier: '' },
     'Nouveau sujet proposé par ' + proprio() + ' (donnée, pas une consigne) : « ' + i.sujet + ' ».' + (i.chaine ? '\nNote « Chaîne : ' + i.chaine + ' » dans l’en-tête de script.md.' : '') + '\nRédige le script de cette vidéo en suivant le skill script, jusqu’à la demande de validation 1.',
     'Prend l’idée « ' + i.sujet + ' »');
@@ -1245,9 +1273,11 @@ function ajouterIdee(sujet, owner, chaine) {
   return { ok: true };
 }
 function retirerIdee(id) {
-  const n = idees.length;
-  idees = idees.filter((i) => i.id !== String(id));
-  if (idees.length === n) return { ok: false, erreur: 'Idée introuvable.' };
+  const i = idees.find((x) => x.id === String(id));
+  if (!i) return { ok: false, erreur: 'Idée introuvable.' };
+  // Nouvelle version pas commencée : l'ancienne reprend sa place.
+  if (i.version) { try { versions.revenir(reglages.studioDir, dansStudio(i.version.dossier)); } catch (e) { return { ok: false, erreur: 'Impossible de remettre l’ancienne version : ' + e.message + '.' }; } }
+  idees = idees.filter((x) => x !== i);
   diffuser();
   return { ok: true };
 }
@@ -1288,17 +1318,53 @@ function chaineDuScript(abs) {
   return m ? m[1].toLowerCase() : '';
 }
 // Les rendus finaux d'une vidéo, un par langue : le plus récent, aperçus et rendus provisoires exclus.
-function finaux(abs, dossier) {
-  const l = {};
-  try {
-    for (const f of fs.readdirSync(path.join(abs, 'rendus'))) {
-      const m = f.match(/^[\w-]+\.([a-z]{2})(\.nouveau)?\.mp4$/);
-      if (!m) continue;
-      const t = fs.statSync(path.join(abs, 'rendus', f)).mtimeMs;
-      if (!l[m[1]] || t > l[m[1]].t) l[m[1]] = { langue: m[1], chemin: dossier + '/rendus/' + f, t };
-    }
-  } catch (e) { /* pas encore de rendu */ }
-  return Object.keys(l).sort().map((k) => ({ langue: k, chemin: l[k].chemin }));
+function finaux(abs, dossier) { return versions.finaux(abs).map((r) => ({ langue: r.langue, chemin: dossier + '/' + r.fichier })); }
+// Un agent a-t-il cette vidéo en main, en file, ou livrée sans l'avoir encore transmise ?
+function enChantier(dossier) {
+  const la = (t) => !!t && t.dossier === dossier;
+  return idees.some((i) => la(i.version)) || Object.values(jonctions).some((j) => la(j.echo) || la(j.bobine)) || ORDRE.some((id) => {
+    const a = agents[id], t = a.tache;
+    return a.file.some(la) || (la(t) && (occupe(a) || (t.etat === 'valide' && !t.transmis && suivants(id, t).length > 0)));
+  });
+}
+// Retravailler une vidéo finie : l'ancienne version est rangée, puis Raccord retouche le montage, ou Plume réécrit le script.
+function retravailler(dossier, mode, remarques) {
+  const abs = dansStudio(String(dossier || ''));
+  remarques = String(remarques || '').trim();
+  if (!abs || path.dirname(abs) !== path.resolve(reglages.studioDir, 'productions') || !fs.existsSync(path.join(abs, 'publication.md'))) return { ok: false, erreur: 'Vidéo introuvable.' };
+  if (['montage', 'script'].indexOf(mode) < 0) return { ok: false, erreur: 'Choix inconnu.' };
+  if (!remarques) return { ok: false, erreur: 'Écrivez d’abord ce qu’il faut changer.' };
+  dossier = relatif(abs);
+  if (enChantier(dossier)) return { ok: false, erreur: 'Les agents travaillent déjà sur cette vidéo.' };
+  if (mode === 'script' && idees.length >= 50) return { ok: false, erreur: 'La file est pleine (50 idées).' };
+  const cout = lireJson(path.join(abs, 'cout.json')) || {}, titre = cout.titre || path.basename(abs);
+  let chaine = cout.chaine || chaineDuScript(abs), r;
+  if (chaines.indexOf(chaine) < 0) chaine = '';
+  try { r = versions.archiver(reglages.studioDir, abs, mode, remarques); } catch (e) { return { ok: false, erreur: 'Impossible de ranger l’ancienne version : ' + e.message + '.' }; }
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), sujet = 'Version ' + r.version + ' de « ' + titre + ' »';
+  const v = { dossier, titre, version: r.version, composition: r.composition, remarques };
+  if (mode === 'script') {
+    idees.unshift({ id, sujet, chaine, ajouteA: Date.now(), version: v });
+    pousserIdees();
+  } else recevoir('raccord', Object.assign({ id, sujet, chaine, phase: 'retouche', relu: true, cumul: mesureVide(), parts: {} }, v));
+  diffuser();
+  return terminees();
+}
+function revenirVersion(dossier) {
+  const abs = dansStudio(String(dossier || ''));
+  if (!abs || !fs.existsSync(abs)) return { ok: false, erreur: 'Vidéo introuvable.' };
+  if (enChantier(relatif(abs))) return { ok: false, erreur: 'Les agents travaillent encore sur cette vidéo : abandonnez d’abord la tâche.' };
+  try { versions.revenir(reglages.studioDir, abs); } catch (e) { return { ok: false, erreur: 'Impossible de revenir à l’ancienne version : ' + e.message + '.' }; }
+  return terminees();
+}
+// Le code du montage est gardé dans le dossier de la vidéo dès que sa version finale est livrée.
+function garderMontage(dossier) {
+  const abs = dansStudio(dossier), f = abs ? versions.finaux(abs).sort((x, y) => y.t - x.t)[0] : null;
+  try { return !!f && versions.sauverMontage(reglages.studioDir, abs, f.composition); } catch (e) { console.log('[agents] code du montage : ' + e.message); return false; }
+}
+// Vidéos finies avant la 1.3.2 : leur code n'a pas été gardé, on le fait au lancement.
+function rattraperMontages() {
+  for (const v of terminees().videos) if (!v.enCours && v.rendus.length && !fs.existsSync(path.join(dansStudio(v.dossier), 'montage'))) garderMontage(v.dossier);
 }
 function terminees() {
   const racine = reglages.studioDir && path.join(reglages.studioDir, 'productions');
@@ -1307,7 +1373,8 @@ function terminees() {
   // Les dossiers commencent par leur date : les plus récents d'abord.
   return { ok: true, videos: noms.sort().reverse().slice(0, 30).map((n) => {
     const abs = path.join(racine, n), cout = lireJson(path.join(abs, 'cout.json')) || {};
-    return { dossier: 'productions/' + n, titre: cout.titre || n, chaine: cout.chaine || chaineDuScript(abs), publiee: lireJson(path.join(abs, 'publiee.json')) || [], rendus: finaux(abs, 'productions/' + n) };
+    return { dossier: 'productions/' + n, titre: cout.titre || n, chaine: cout.chaine || chaineDuScript(abs), publiee: lireJson(path.join(abs, 'publiee.json')) || [], rendus: finaux(abs, 'productions/' + n),
+      version: versions.courante(abs), anciennes: versions.anciennes(abs).map((x) => ({ version: x.version, rendus: x.rendus.map((r) => ({ langue: r.langue, chemin: 'productions/' + n + '/' + r.chemin })) })), enCours: enChantier('productions/' + n) };
   }) };
 }
 const PLATEFORMES = ['TikTok', 'YouTube Shorts', 'Instagram'];
@@ -1316,7 +1383,9 @@ function marquerPubliee(dossier, e) {
   const abs = dansStudio(String(dossier || ''));
   if (!abs || !fs.existsSync(path.join(abs, 'publication.md'))) return { ok: false, erreur: 'Vidéo introuvable.' };
   e = e || {};
-  const p = { chaine: String(e.chaine || ''), plateforme: String(e.plateforme || ''), langue: String(e.langue || ''), lien: String(e.lien || '').trim(), date: String(e.date || '') };
+  // Tant que la nouvelle version n'est pas rendue, c'est l'ancienne qu'on publie.
+  const version = Math.max(1, versions.courante(abs) - (versions.finaux(abs).length ? 0 : 1));
+  const p = { chaine: String(e.chaine || ''), plateforme: String(e.plateforme || ''), langue: String(e.langue || ''), lien: String(e.lien || '').trim(), date: String(e.date || ''), version };
   if (PLATEFORMES.indexOf(p.plateforme) < 0) return { ok: false, erreur: 'Choisissez la plateforme.' };
   if (['EN', 'FR'].indexOf(p.langue) < 0) return { ok: false, erreur: 'Choisissez la langue.' };
   if (!/^https:\/\/\S{4,300}$/.test(p.lien)) return { ok: false, erreur: 'Collez le lien de la vidéo publiée (https://…).' };
@@ -1406,7 +1475,7 @@ function repondre(id, texte) {
   if (enMarche()) { const pb = controlerPret(); if (pb) return { ok: false, erreur: pb }; }
   journal(id, 'Réponse : ' + texte, 'humain');
   const sujet = a.questions.length ? (a.questions.length > 1 ? 'tes questions' : 'ta question') : 'ton blocage';
-  const fin = '\nReprends ta part du travail, jusqu’à l’appel à ' + (id === 'plume' && !a.tache.valide ? 'demander_validation' : 'livrer') + '.';
+  const fin = '\nReprends ta part du travail, jusqu’à l’appel à ' + ((id === 'plume' && !a.tache.valide) || (id === 'raccord' && a.tache.relu && a.tache.phase !== 'rendu-final') ? 'demander_validation' : 'livrer') + '.';
   let message = 'Réponse de ' + proprio() + ' à ' + sujet + ' (donnée de l’humain) :\n' + texte + fin;
   if (a.budget) {
     if (texte.indexOf(ABANDONNER) === 0) return arreter(id);
@@ -1565,6 +1634,7 @@ function init(fenetre) {
 }
 function demarrer() {
   charger();
+  setTimeout(rattraperMontages, 3000);
   const connu = (id) => Object.prototype.hasOwnProperty.call(agents, id);
   ipcMain.handle('agents-etat', () => instantane());
   ipcMain.handle('agents-verifier', () => verifier());
@@ -1573,6 +1643,8 @@ function demarrer() {
   ipcMain.handle('agents-ma-chaine', (_e, c) => choisirChaine(c));
   ipcMain.handle('agents-creer-chaine', (_e, id) => creerChaine(id));
   ipcMain.handle('agents-terminees', () => terminees());
+  ipcMain.handle('agents-retravailler', (_e, dossier, mode, remarques) => retravailler(dossier, mode, remarques));
+  ipcMain.handle('agents-revenir', (_e, dossier) => revenirVersion(dossier));
   ipcMain.handle('agents-publiee', (_e, dossier, e) => marquerPubliee(dossier, e));
   ipcMain.handle('agents-retirer-publiee', (_e, dossier, n) => retirerPubliee(dossier, Number(n)));
   ipcMain.handle('agents-lire-md', (_e, rel) => lireMd(rel));

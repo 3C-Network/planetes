@@ -351,6 +351,8 @@ details.acts[open] > summary { color: var(--soft); }
 .files { display: flex; gap: 6px; flex-wrap: wrap; }
 .file { padding: 4px 8px; border-radius: 6px; background: #241c52; border: 2px solid var(--dark); font: 700 12px var(--f-ui); color: var(--soft); }
 .filebtn { cursor: pointer; }
+.files.anc { align-items: center; }
+.dire .row2 + .hint { margin-top: 8px; }
 .filebtn:hover { border-color: var(--yellow); color: var(--ink); }
 .row2 { display: flex; gap: 8px; }
 .row2 .btn { flex: 1; min-height: 40px; padding: 0 10px; font-size: 13px; }

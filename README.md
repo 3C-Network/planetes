@@ -100,6 +100,15 @@ rouvrez-le, puis refaites vos changements. Les autres fichiers (vidéos, JSON) s
 **Marquer comme publiée** note la plateforme, la langue, le lien et la date de chaque mise en ligne, avec la chaîne, dans
 `publiee.json` du dossier de la production : c'est ce que le bilan comparera.
 
+**Retravailler une vidéo finie** (dans Vidéos terminées) : écrivez ce qu'il faut changer, puis choisissez.
+**Retoucher le montage** : Raccord corrige sans toucher au script ni à la voix, puis aperçu à valider, rendu final et nouveau kit.
+**Repartir du script** : Plume le réécrit et toute la chaîne suit, avec les médias déjà trouvés. L'ancienne version (script, kit,
+coût, voix, rendus, code du montage) est rangée dans `versions/v1/` du dossier ; les médias restent communs. Si vous abandonnez la
+nouvelle en route, **Revenir à la version 1** remet tout en place et met l'essai de côté dans `versions/brouillon-v2/`.
+
+**Code des montages** : à la livraison de la vidéo finale, l'appli le copie dans `montage/` du dossier de la production (et, au
+lancement, pour les vidéos déjà finies). Ce dossier n'est pas sur GitHub : il reste à sauvegarder avec les productions.
+
 **Mise en veille** : le PC ne s'endort pas tout seul tant qu'un agent travaille ou qu'une vidéo se calcule (sur batterie,
 l'écran reste aussi allumé). Quand plus rien ne tourne, il retrouve ses réglages. Fermer le capot l'endort toujours.
 
