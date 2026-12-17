@@ -14,15 +14,21 @@ const reprise = args.indexOf('--resume') >= 0 ? args[args.indexOf('--resume') + 
 const session = reprise || 'faux-' + role + '-' + Date.now().toString(36);
 const PAS = Number(process.env.FAUX_CLAUDE_PAS || 150);
 const out = (e) => process.stdout.write(JSON.stringify(e) + '\n');
+// Le modèle demandé (--model sonnet → claude-sonnet-faux) ; sans choix, celui « du compte » : Opus.
+const MODELE = args.indexOf('--model') >= 0 ? 'claude-' + args[args.indexOf('--model') + 1] + '-faux' : 'claude-opus-faux';
+// Fichier MONTE ({ n, fin }) dans le studio : chaque session monte la limite d'un point, dans la même fenêtre,
+// et ses réponses relisent un gros contexte. Les relevés suffisent alors à estimer la part de la limite.
+let monte = null;
+if (fs.existsSync('MONTE')) { monte = JSON.parse(fs.readFileSync('MONTE', 'utf8')); monte.n += 1; fs.writeFileSync('MONTE', JSON.stringify(monte)); }
 // Comme le vrai : chaque réponse annonce ses tokens au début (compte partiel) et à la fin (compte exact),
 // et chaque action reçoit son résultat plus tard.
 let num = 0, enAttente = [];
-const TOKENS = { input_tokens: 2, cache_creation_input_tokens: 898, cache_read_input_tokens: 5000 };
+const TOKENS = { input_tokens: 2, cache_creation_input_tokens: 898, cache_read_input_tokens: monte ? 1000000 : 5000 };
 function outil(name, input, refus) {
   num += 1;
   const rep = 'msg-' + process.pid + '-' + num, id = 'outil-' + process.pid + '-' + num;
-  out({ type: 'stream_event', event: { type: 'message_start', message: { id: rep, usage: Object.assign({ output_tokens: 3 }, TOKENS) } } });
-  out({ type: 'assistant', message: { id: rep, usage: Object.assign({ output_tokens: 3 }, TOKENS), content: [{ type: 'tool_use', id, name, input }] } });
+  out({ type: 'stream_event', event: { type: 'message_start', message: { id: rep, model: MODELE, usage: Object.assign({ output_tokens: 3 }, TOKENS) } } });
+  out({ type: 'assistant', message: { id: rep, model: MODELE, usage: Object.assign({ output_tokens: 3 }, TOKENS), content: [{ type: 'tool_use', id, name, input }] } });
   if (refus) out({ type: 'system', subtype: 'permission_denied', tool_name: name, tool_use_id: id, decision_reason: refus, message: refus });
   out({ type: 'stream_event', event: { type: 'message_delta', usage: Object.assign({ output_tokens: 100 }, TOKENS) } });
   enAttente.push({ id, refus });
@@ -36,8 +42,9 @@ const attendre = (ms) => new Promise((r) => setTimeout(() => { resultats(); r();
 // Session introuvable : Claude Code s'arrête aussitôt, sans rien écrire.
 if (reprise && fs.existsSync('SESSION_PERDUE')) { fs.unlinkSync('SESSION_PERDUE'); console.error('No conversation found with session ID: ' + reprise); process.exit(1); }
 out({ type: 'system', subtype: 'init', session_id: session, mcp_servers: [{ name: 'planetes', status: 'connected' }] });
-const REPRISE = Math.round(Date.now() / 1000) + 7200;
-out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: REPRISE, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: fs.existsSync('LIMITE') ? 0.72 : 0.26, resetsAt: REPRISE, status: 'allowed' }, seven_day: { utilization: 0.11, resetsAt: REPRISE + 300000, status: 'allowed' } } } });
+const REPRISE = monte ? monte.fin : Math.round(Date.now() / 1000) + 7200;
+const UTILISE = (fs.existsSync('LIMITE') ? 0.72 : 0.26) + (monte ? monte.n / 100 : 0);
+out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: REPRISE, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: UTILISE, resetsAt: REPRISE, status: 'allowed' }, seven_day: { utilization: 0.11, resetsAt: REPRISE + 300000, status: 'allowed' } } } });
 
 const DOSSIER = 'productions/2026-12-13_test';
 // Copie d'une session (question de l'humain) : une réponse, rien d'autre.
@@ -57,6 +64,9 @@ async function tour(texte) {
     if (valide) { outil('Edit', { file_path: DOSSIER + '/script.md' }); outil('mcp__planetes__livrer', { fichiers: [DOSSIER + '/script.md', DOSSIER + '/sources.md'] }); }
     else if (/DOUTE/.test(texte)) {
       outil('mcp__planetes__poser_question', { questions: [{ question: 'Quelle durée ?', pourquoi: 'Le format change le script.', choix: ['30 à 45 s', '61 s et plus'] }, { question: 'Une seule vidéo ou une série ?', choix: ['Une seule', 'Une série'] }] });
+    } else if (/budget/.test(texte)) { // reprise après un arrêt pour budget : elle finit au plus court
+      outil('Write', { file_path: DOSSIER + '/script.md' }); await attendre(PAS);
+      outil('mcp__planetes__demander_validation', { etape: 1, dossier: DOSSIER, titre: 'Vidéo de test', resume: 'Fini au plus court.' });
     } else {
       outil('WebSearch', { query: 'sujet de test' }); await attendre(/LENT/.test(texte) ? 60000 : PAS);
       outil('Write', { file_path: DOSSIER + '/script.md' }); await attendre(PAS);

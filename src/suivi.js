@@ -47,10 +47,11 @@ var SUIVI = (function () {
       return '<div class="lim"><span>' + f.nom + '</span><div class="jauge' + (f.part >= 80 ? ' haut' : '') + '"><i style="width:' + f.part + '%"></i></div><b>' + f.part + ' %</b><em>' + (f.fin ? 'Remise à zéro ' + quand(f.fin) : 'Remise à zéro faite') + '</em></div>';
     }).join('') + '<p>Relevé à ' + AGENTS.heure(s.quota.maj) + ', pour tout votre compte Claude.</p>' : '<p>Connue dès qu’un agent travaille.</p>') +
       '<h3>Aujourd’hui</h3><div class="tot"><div><b>' + AGENTS.nb(j.neufs) + '</b>tokens</div><div><b>' + (j.actions || 0) + '</b>actions</div><div><b>' + AGENTS.duree(j.ms) + '</b>de travail</div></div>' +
-      '<p>Sans le contexte déjà connu que Claude relit à chaque réponse (' + AGENTS.nb(j.cache) + ' tokens), qui pèse bien moins.</p>' +
+      '<p>Sans le contexte déjà connu que Claude relit à chaque réponse (' + AGENTS.nb(j.cache) + ' tokens), qui pèse bien moins.' +
+      (s.taux ? ' La part de la limite de chaque agent est estimée d’après les relevés de Claude.' : ' La part de la limite de chaque agent s’affichera après quelques relevés de Claude.') + '</p>' +
       '<h3>Agents</h3>' + ids.map(function (id) {
         var a = s.agents[id], m = a.tache && a.tache.mesure, n = AGENTS.nouvelles(a, NOMS[id]);
-        return '<button class="hud-a" data-aller="' + id + '"><span class="sq" style="background:' + (COUL[a.statut] || '#8a82c4') + '"></span><span><b>' + NOMS[id] + '</b> ' + ETATS[a.statut] +
+        return '<button class="hud-a" data-aller="' + id + '"><span class="sq" style="background:' + (COUL[a.statut] || '#8a82c4') + '"></span><span><b>' + NOMS[id] + '</b> ' + ETATS[a.statut] + (a.modele ? ' · ' + esc(AGENTS.modele(a.modele)) : '') +
           (m ? '<br>' + AGENTS.mesure(m) : '') + (n ? '<br>' + esc(court(n.texte, 110)) : '') + '</span></button>';
       }).join('');
     var b = hud.lastChild, haut = b.scrollTop;

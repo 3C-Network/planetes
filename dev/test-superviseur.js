@@ -105,6 +105,8 @@ const attendre = async (quoi, f, ms = 15000) => {
   await attendre('Raccord reçoit les médias', async () => /Note de Bobine \(donnée\) : 70 %/.test((await ipc('agents-etat')).agents.raccord.brief || ''), 20000);
   e = await ipc('agents-etat');
   assert.strictEqual(Object.keys(e.jonctions).length, 0, 'jonction finie');
+  // Le faux studio n'a aucun média : Bobine est renvoyée chercher une fois, sa deuxième livraison passe.
+  assert.strictEqual(e.agents.bobine.journal.filter((l) => /^Retourne chercher : 0 médias visuels/.test(l.texte)).length, 1, 'Bobine relancée une seule fois');
   assert.strictEqual(e.agents.raccord.tache.cumul.neufs, e.agents.plume.tache.sujet === 'Deuxième idée' ? e.agents.echo.tache.cumul.neufs + e.agents.echo.tache.mesure.neufs + e.agents.bobine.tache.mesure.neufs : -1, 'cumul : Plume comptée une seule fois');
   await attendre('session de montage', async () => !!(await ipc('agents-etat')).agents.raccord.sessionId);
   const montage = (await ipc('agents-etat')).agents.raccord.sessionId;
@@ -161,6 +163,19 @@ const attendre = async (quoi, f, ms = 15000) => {
   process.env.FAUX_RENDU_PAS = '20';
   await attendre('Buzz livre', async () => { const a = (await ipc('agents-etat')).agents.buzz; return a.statut === 'libre' && a.tache && a.tache.etat === 'valide'; }, 20000);
 
+  // Coût de la vidéo dans son dossier : un compte par agent, Raccord compté une fois malgré ses deux passages.
+  const cout = JSON.parse(fs.readFileSync(path.join(studio, 'productions', '2026-12-13_test', 'cout.json'), 'utf8'));
+  e = await ipc('agents-etat');
+  assert.deepStrictEqual(Object.keys(cout.agents).sort(), ['bobine', 'buzz', 'echo', 'loupe', 'plume', 'raccord']);
+  assert.strictEqual(cout.agents.raccord.neufs, e.agents.raccord.tache.mesure.neufs, 'Raccord : ses deux passages');
+  assert.strictEqual(cout.total.neufs, Object.values(cout.agents).reduce((s, x) => s + x.neufs, 0));
+  assert.strictEqual(cout.agents.raccord.modele, 'claude-opus-faux', 'sans choix, Raccord a le modèle du compte');
+  assert.strictEqual(cout.agents.echo.modele, 'claude-sonnet-faux');
+  assert.ok(e.agents.buzz.journal.some((l) => /^Coût de la vidéo : \d+ k tokens, \d+ actions \(détail par agent dans cout\.json\)$/.test(l.texte)), 'bilan de Buzz');
+  // Poids : 2 + 1,25 × 898 + 0,1 × 5000 + 5 × 100 = 2124,5 par réponse de Sonnet, 5/3 de plus pour Opus.
+  const rac = e.agents.raccord.tache.mesure;
+  assert.ok(Math.abs(rac.poids - rac.neufs / 1000 * 2124.5 * 5 / 3) < 1e-6, 'poids d’Opus : ' + rac.poids);
+
   // Journal en clair, sans commande npm.
   e = await ipc('agents-etat');
   const lignes = Object.values(e.agents).flatMap((a) => a.journal.map((l) => l.texte));
@@ -178,6 +193,8 @@ const attendre = async (quoi, f, ms = 15000) => {
   const echo = e.agents.echo, lus = echo.journal.filter((l) => l.genre === 'auto');
   assert.ok(lus.length >= 3 && lus.every((l) => Math.round(l.tk) === 1000 && l.ms > 0 && !l.enCours), 'tokens et durée par action : ' + JSON.stringify(lus));
   assert.strictEqual(echo.tache.mesure.neufs % 1000, 0); assert.strictEqual(echo.tache.mesure.cache, echo.tache.mesure.neufs * 5);
+  assert.strictEqual(echo.tache.mesure.poids, echo.tache.mesure.neufs / 1000 * 2124.5, 'poids de Sonnet');
+  assert.strictEqual(e.taux, null, 'pas de part de la limite sans relevés d’une même fenêtre');
   assert.ok(echo.tache.mesure.actions >= 3 && echo.tache.mesure.ms > 0, 'actions et temps de travail');
   assert.ok(e.agents.buzz.tache.cumul.neufs > echo.tache.mesure.neufs, 'le dossier porte les tokens des agents précédents');
   assert.ok(e.jour.neufs >= e.agents.buzz.tache.cumul.neufs, 'total du jour');
@@ -192,6 +209,7 @@ const attendre = async (quoi, f, ms = 15000) => {
   // Textes longs : rien n'est coupé, ni dans le fil, ni dans ce que reçoit l'agent.
   const long = 'Première ligne\n' + 'mot '.repeat(1500) + 'FIN';
   await attendre('Plume attend la validation de l’idée 2', async () => (await ipc('agents-etat')).agents.plume.statut === 'attente');
+  assert.ok(!(await ipc('agents-etat')).agents.plume.validation.fichiers.includes('cout.json'), 'cout.json n’est pas à valider');
   await ipc('agents-production', false);
   assert.ok((await ipc('agents-valider', 'plume', 'corriger', long)).differe);
   e = await ipc('agents-etat');
@@ -270,6 +288,10 @@ const attendre = async (quoi, f, ms = 15000) => {
   fs.writeFileSync(path.join(studio, 'LIMITE'), '');
   fs.rmSync(RENDUS, { recursive: true, force: true });
   fs.mkdirSync(RENDUS);
+  // Modèle de Raccord choisi pour les prochains montages.
+  assert.ok(!(await ipc('agents-modele', 'gpt')).ok, 'modèle inconnu refusé');
+  assert.ok((await ipc('agents-modele', 'sonnet')).ok);
+  assert.strictEqual((await ipc('agents-etat')).reglages.modeleRaccord, 'sonnet');
   await ipc('agents-idee', 'Idée sous la limite');
   await attendre('script prêt', async () => (await plume()).statut === 'attente');
   await ipc('agents-valider', 'plume', 'ok', '');
@@ -288,6 +310,8 @@ const attendre = async (quoi, f, ms = 15000) => {
   assert.ok(r.journal.some((l) => /^Session précédente introuvable/.test(l.texte)) && !r.journal.some((l) => l.genre === 'erreur'));
   assert.notStrictEqual(r.sessionId, avantReprise);
   assert.ok(/ta note d’alors, donnée : Composition Test/.test(r.brief), 'la session neuve reçoit le message complet');
+  assert.strictEqual(r.modele, 'claude-sonnet-faux', 'le montage et ses corrections sur le modèle choisi');
+  assert.strictEqual(r.tache.modeleRaccord, 'sonnet');
   await attendre('échec du rendu signalé', async () => (await raccord()).rendu.etat === 'erreur');
   await ipc('agents-valider', 'raccord', 'ok', '');
   await attendre('Raccord rend lui-même', async () => (await raccord()).journal.some((l) => l.texte.startsWith('Rend la vidéo finale (FR)')));
@@ -313,10 +337,44 @@ const attendre = async (quoi, f, ms = 15000) => {
   await ipc('agents-production', true);
   await attendre('corrections dans une session neuve', async () => (await raccord()).statut === 'attente', 20000);
   assert.ok(!/vieille/.test((await raccord()).sessionId) && !(await raccord()).reprise);
+  assert.strictEqual((await raccord()).modele, 'claude-opus-faux', 'une vidéo commencée sans choix garde le modèle du compte');
+
+  // ----- Part de la limite et budgets : la limite monte d'un point par session, budgets réduits à 4 % -----
+  quitters.forEach((f) => f());
+  fs.rmSync(path.join(studio, 'LIMITE'));
+  fs.writeFileSync(path.join(studio, 'MONTE'), JSON.stringify({ n: 0, fin: Math.round(Date.now() / 1000) + 7200 }));
+  process.env.PLANETES_BUDGET = '0.04'; // Plume : 1 action (40 × 0,04, arrondi en dessous) et 0,24 % de la limite par budget
+  ipc = nouveauSuperviseur();
+  await ipc('agents-verifier');
+  await ipc('agents-production', true);
+  await ipc('agents-idee', 'Idée trop chère');
+  // Deuxième action : budget d'actions dépassé, Plume s'arrête et la question part, avec ses deux réponses.
+  await attendre('budget d’actions dépassé', async () => (await plume()).budget);
+  pl = await plume();
+  assert.strictEqual(pl.statut, 'bloque'); assert.strictEqual(pl.tache.mesure.actions, 2);
+  assert.ok(/^Plume a dépassé son budget pour cette vidéo : 2 actions, pour un budget de 1\./.test(pl.questions[0].question), pl.questions[0].question);
+  assert.deepStrictEqual(pl.questions[0].choix, ['Continuer', 'Abandonner la tâche']);
+  assert.ok(pl.journal.some((l) => l.genre === 'alerte' && /^Arrêté par Planètes : budget dépassé/.test(l.texte)));
+  assert.strictEqual((await ipc('agents-etat')).taux, null, 'un seul relevé dans la fenêtre : part encore inconnue');
+  // « Continuer » : un budget de plus, la même session reprend. Le relevé suivant donne la part de la limite,
+  // et le budget de 0,48 % de la limite est dépassé à son tour.
+  const sessionB = pl.sessionId;
+  assert.ok((await ipc('agents-repondre', 'plume', 'Continuer (précision : Fais court)')).ok);
+  await attendre('budget de la limite dépassé', async () => (await plume()).budget && /limite/.test((await plume()).blocage));
+  pl = await plume(); e = await ipc('agents-etat');
+  assert.strictEqual(pl.sessionId, sessionB, 'même session'); assert.deepStrictEqual(pl.tache.rallonges, { plume: 1 });
+  assert.ok(e.taux > 0, 'part de la limite connue');
+  assert.ok(pl.tache.mesure.poids * e.taux > 0.0048, 'au-delà de deux budgets');
+  assert.ok(/de la limite de 5 heures, pour un budget de moins de 1 %/.test(pl.blocage), pl.blocage);
+  // « Abandonner la tâche » : Plume lâche le dossier.
+  assert.ok((await ipc('agents-repondre', 'plume', 'Abandonner la tâche')).ok);
+  pl = await plume();
+  assert.strictEqual(pl.statut, 'libre'); assert.strictEqual(pl.tache, null); assert.strictEqual(pl.budget, false);
 
   quitters.forEach((f) => f());
   console.log('Superviseur : tous les tests passent.');
   console.log('Journal de Raccord :\n  ' + fin.agents.raccord.journal.map((l) => l.texte).join('\n  '));
-  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  // Windows garde parfois un fichier du dossier ouvert un instant : le dossier temporaire sera nettoyé plus tard.
+  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch (err) { console.log('Dossier temporaire laissé : ' + tmp); }
   process.exit(0);
 })().catch((err) => { console.error('ÉCHEC : ' + err.message); process.exit(1); });

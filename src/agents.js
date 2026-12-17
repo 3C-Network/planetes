@@ -17,6 +17,12 @@ var AGENTS = (function () {
     return s < 60 ? s + ' s' : m < 10 ? m + ' min' + (s % 60 ? ' ' + ('0' + s % 60).slice(-2) : '') : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + ('0' + m % 60).slice(-2);
   }
   function heure(ms) { var d = new Date(ms); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  // Part de la limite de 5 heures pour un poids de tokens (estimée par le superviseur), ou '' tant qu'elle n'est pas connue.
+  function limite(poids) {
+    var tx = snap && snap.taux, p = tx && poids ? poids * tx : 0;
+    return p ? '≈ ' + (p < 0.01 ? 'moins de 1' : Math.round(p * 100)) + ' % de la limite' : '';
+  }
+  function modele(m) { return /opus/i.test(m) ? 'Opus' : /sonnet/i.test(m) ? 'Sonnet' : /haiku/i.test(m) ? 'Haiku' : m || ''; }
   // Le rendu final, calculé par Planètes pendant que vous regardez l'aperçu.
   function rendu(r) {
     if (!r) return '';
@@ -97,9 +103,9 @@ var AGENTS = (function () {
   return {
     rendu: rendu,
     formulaire: formulaire, brancher: brancher,
-    nb: nb, duree: duree, heure: heure, nouvelles: nouvelles,
+    nb: nb, duree: duree, heure: heure, nouvelles: nouvelles, limite: limite, modele: modele,
     // Mesures d'une tâche en une ligne.
-    mesure: function (m) { return nb(m.neufs) + ' tokens · ' + (m.actions || 0) + ' action' + (m.actions > 1 ? 's' : '') + ' · ' + duree(m.ms) + ' de travail'; },
+    mesure: function (m) { var l = limite(m.poids); return nb(m.neufs) + ' tokens · ' + (m.actions || 0) + ' action' + (m.actions > 1 ? 's' : '') + ' · ' + duree(m.ms) + ' de travail' + (l ? ' · ' + l : ''); },
     available: function () { return !!api; },
     snap: function () { return snap; },
     on: function (fn) { subs.push(fn); if (snap) fn(snap); },

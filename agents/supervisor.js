@@ -35,8 +35,16 @@ const JOURNAL_MAX = 600;
 // Une session rouverte dans l'heure est relue depuis le cache de Claude, presque gratuitement. Au-delà, tout est renvoyé :
 // mieux vaut alors une session neuve. Marge de 5 minutes.
 const CACHE_MS = 55 * 60 * 1000;
-// Un montage est le plus gros travail de la chaîne : au-delà de cette part de la limite de 5 heures, on attend ou on demande.
-const LIMITE_HAUTE = 0.5;
+// Budget de chaque agent sur une vidéo : part de la limite de 5 heures et nombre d'actions (pour Raccord, ses deux passages).
+// Au-delà, l'agent s'arrête et vous demande s'il continue. Réglés au-dessus de la vidéo mesurée après la 1.2.1 (49 % en tout) :
+// ils arrêtent un emballement, et baisseront à chaque version vers 23 % par vidéo (FEUILLE_DE_ROUTE.md).
+// Le budget de Raccord fixe aussi quand un montage peut commencer : il faut qu'il reste de quoi le couvrir.
+const BUDGETS = {
+  plume: { limite: 0.06, actions: 40 }, echo: { limite: 0.05, actions: 35 }, bobine: { limite: 0.08, actions: 80 },
+  raccord: { limite: 0.45, actions: 260 }, loupe: { limite: 0.05, actions: 25 }, buzz: { limite: 0.04, actions: 20 }
+};
+const ECHELLE_BUDGET = Number(process.env.PLANETES_BUDGET) || 1; // développement : budgets réduits pour les tests
+const CONTINUER = 'Continuer', ABANDONNER = 'Abandonner la tâche';
 
 let win = null;
 let reglages = { studioDir: '', owner: '', production: 'arret' };
@@ -44,6 +52,11 @@ let idees = []; // { id, sujet, ajouteA } : sujets à confier à Plume, dans l'o
 let pret = { verifie: false, installe: false, connecte: false, offre: '', version: '', studioOk: false, erreur: '' };
 let quota = null; // dernières fenêtres de limite envoyées par Claude Code (gardées d'un lancement à l'autre)
 let jour = { date: '' }; // mesures du jour, tous agents confondus
+// Part de la limite de 5 heures. Claude Code envoie de temps en temps la part utilisée de la fenêtre ; on rapporte sa hausse
+// aux tokens pondérés que les agents ont dépensés entre-temps. Ce taux, affiné à chaque relevé, donne la part de chaque tâche.
+// part, poids : hausses et poids additionnés ; fenetre, utilise : le dernier relevé ; attente : poids dépensé depuis.
+// shortcut: votre usage de Claude hors de Planètes pendant que les agents travaillent leur est compté ; à remplacer si Anthropic publie le poids exact.
+let etalon = { part: 0, poids: 0, fenetre: 0, utilise: null, attente: 0 };
 const ORDRE = ['plume', 'echo', 'bobine', 'raccord', 'loupe', 'buzz'];
 // Qui reçoit le dossier quand un agent livre. Raccord livre deux fois : son montage (→ Loupe), puis la vidéo finale (→ Buzz).
 // Écho et Bobine travaillent ensemble : Raccord part quand les deux ont livré (voir jonctions). Écho ne passe à Bobine que
@@ -66,7 +79,8 @@ function nouvelAgent() {
   // questions : ce que l'agent vous demande ({ question, pourquoi, choix }) ; question : la vôtre, en attente de réponse.
   // reprise : premier message envoyé à une session rouverte, gardé tant qu'elle n'a pas répondu ;
   // rendu : le rendu final en cours ou prêt (Raccord) ; limite : montage retenu, la limite étant bien entamée (Raccord).
-  return { statut: 'libre', tache: null, file: [], journal: [], validation: null, blocage: '', questions: [], question: null, sessionId: null, erreur: '', repriseA: null, seq: 0, brief: '', aEnvoyer: '', reprise: '', rendu: null, limite: null };
+  // budget : arrêté pour avoir dépassé son budget, attend « Continuer » ou « Abandonner » ; modele : le dernier vu dans ses réponses.
+  return { statut: 'libre', tache: null, file: [], journal: [], validation: null, blocage: '', questions: [], question: null, sessionId: null, erreur: '', repriseA: null, seq: 0, brief: '', aEnvoyer: '', reprise: '', rendu: null, limite: null, budget: false, modele: '' };
 }
 // Un agent occupé garde sa session : on ne lui confie rien de nouveau.
 function occupe(a) { return ['travail', 'attente', 'dort', 'bloque', 'erreur', 'interrompu', 'pause'].indexOf(a.statut) >= 0; }
@@ -254,6 +268,7 @@ function charger() {
     if (s.quota) quota = s.quota;
     if (s.jour) jour = s.jour;
     if (s.jonctions) jonctions = s.jonctions;
+    if (s.etalon) etalon = Object.assign(etalon, s.etalon);
     for (const id of ORDRE) if (s.agents && s.agents[id]) Object.assign(agents[id], s.agents[id]);
   } catch (e) { /* premier lancement */ }
   if (!reglages.studioDir && fs.existsSync(path.join(STUDIO_DEFAUT, 'AGENTS.md'))) reglages.studioDir = STUDIO_DEFAUT;
@@ -285,10 +300,10 @@ function enregistrer() {
 }
 function ecrire() {
   clearTimeout(tEnregistre);
-  try { fs.writeFileSync(ETAT_FICHIER(), JSON.stringify({ reglages, idees, quota, jour, jonctions, agents }, null, 1)); } catch (e) { console.log('[agents] enregistrement : ' + e.message); }
+  try { fs.writeFileSync(ETAT_FICHIER(), JSON.stringify({ reglages, idees, quota, jour, jonctions, etalon, agents }, null, 1)); } catch (e) { console.log('[agents] enregistrement : ' + e.message); }
 }
 function instantane() {
-  return { pret, reglages: { studioDir: reglages.studioDir }, production: reglages.production, idees, quota, jour: jourCourant(), jonctions, agents, ordre: ORDRE };
+  return { pret, reglages: { studioDir: reglages.studioDir, modeleRaccord: reglages.modeleRaccord || '' }, production: reglages.production, idees, quota, jour: jourCourant(), jonctions, agents, ordre: ORDRE, taux: taux() };
 }
 function diffuser() {
   enregistrer();
@@ -319,8 +334,42 @@ function action(id, texte) {
 // ---------- Mesures : tokens, actions, temps de travail ----------
 // neufs : ce que Claude lit pour la première fois (entrée et mise en cache) + ce qu'il écrit.
 // cache : le contexte déjà connu, relu à chaque réponse ; il pèse bien moins sur l'abonnement, d'où le compte à part.
+// poids : les tokens pondérés comme les tarifs de l'API, rapportés à l'entrée de Sonnet (voir poidsDe) ; ils donnent la part de la limite.
 // Chaque agent a les mesures de sa tâche (tache.mesure) ; tache.cumul porte celles des autres agents déjà passés.
-function mesureVide() { return { neufs: 0, cache: 0, actions: 0, ms: 0 }; }
+function mesureVide() { return { neufs: 0, cache: 0, actions: 0, ms: 0, poids: 0 }; }
+// Contexte relu 0,1 ; mis en cache 1,25 ; écrit 5. Opus coûte 5/3 de Sonnet, Haiku 1/3.
+function poidsDe(u, modele) {
+  const f = /opus/i.test(modele || '') ? 5 / 3 : /haiku/i.test(modele || '') ? 1 / 3 : 1;
+  return f * ((u.input_tokens || 0) + 1.25 * (u.cache_creation_input_tokens || 0) + 0.1 * (u.cache_read_input_tokens || 0) + 5 * (u.output_tokens || 0));
+}
+// Part de la limite par unité de poids, ou null tant que les relevés sont trop maigres pour la dire.
+function taux() { return etalon.poids >= 100000 && etalon.part > 0 ? etalon.part / etalon.poids : null; }
+// Nouveau relevé de la fenêtre de 5 heures : sa hausse depuis le précédent vient du poids dépensé entre-temps.
+// Sans travail des agents entre deux relevés, la hausse vient d'ailleurs et n'est pas comptée ; une fenêtre neuve repart de zéro.
+function etalonner(w) {
+  const e = etalon;
+  if (e.fenetre === w.resetsAt && e.utilise !== null && w.utilization >= e.utilise && e.attente > 0) { e.part += w.utilization - e.utilise; e.poids += e.attente; }
+  e.fenetre = w.resetsAt; e.utilise = w.utilization; e.attente = 0;
+}
+function pourcent(p) { return p < 0.01 ? 'moins de 1 %' : Math.round(p * 100) + ' %'; }
+// Coût de la vidéo, gardé dans son dossier (cout.json) : chaque agent y réécrit son compte à chaque fin de tour.
+// Un agent qui reprend le dossier (Raccord après la relecture) continue le même compte : rien n'est compté deux fois.
+function noterCout(id) {
+  const a = agents[id], t = a.tache, abs = t && t.mesure && dansStudio(t.dossier);
+  if (!abs || !fs.existsSync(abs)) return null;
+  const f = path.join(abs, 'cout.json'), tx = taux();
+  let c = {};
+  try { c = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { /* premier compte de ce dossier */ }
+  c.titre = t.titre || t.sujet;
+  c.agents = Object.assign(c.agents || {}, { [id]: Object.assign({ modele: a.modele || '' }, t.mesure) });
+  c.total = mesureVide();
+  for (const x of Object.values(c.agents)) for (const k of Object.keys(c.total)) c.total[k] += x[k] || 0;
+  // La part de la limite suit le taux le plus récent : elle s'affine d'un tour à l'autre.
+  for (const x of Object.values(c.agents).concat(c.total)) if (tx) x.limite = (x.poids || 0) * tx; // sans poids : tâche commencée avant la 1.2.3
+  c.maj = new Date().toISOString();
+  try { fs.writeFileSync(f, JSON.stringify(c, null, 1)); } catch (e) { console.log('[agents] cout.json : ' + e.message); }
+  return c;
+}
 function ajouter(cible, m) { for (const k of Object.keys(m)) cible[k] = (cible[k] || 0) + m[k]; return cible; }
 function jourCourant() {
   const d = new Date(), date = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
@@ -331,6 +380,7 @@ function compter(id, m) {
   const t = agents[id].tache;
   if (t) ajouter(t.mesure || (t.mesure = mesureVide()), m);
   ajouter(jourCourant(), m);
+  etalon.attente += m.poids || 0;
 }
 // Une nouvelle de la session : le temps écoulé depuis la précédente est du temps de travail.
 function pointer(id, etat) {
@@ -338,15 +388,19 @@ function pointer(id, etat) {
   if (agents[id].statut === 'travail') compter(id, { ms: t - etat.vuA });
   etat.vuA = agents[id].vuA = t;
 }
-// Tokens d'une réponse de Claude. Ils arrivent en plusieurs fois (le compte final à la fin de la réponse) :
-// on n'ajoute que la différence, puis on partage le total entre les actions lancées par cette réponse.
-function tokens(id, etat, reponse, u) {
+// Tokens d'une réponse de Claude. Ils arrivent en plusieurs fois (le compte final à la fin de la réponse), et pas toujours
+// tous les champs à chaque fois : on garde le plus grand de chacun, on n'ajoute que la différence, puis on partage le total
+// entre les actions lancées par cette réponse.
+const CHAMPS = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'];
+function reponseDe(etat, reponse) { return etat.reponses[reponse] || (etat.reponses[reponse] = { neufs: 0, cache: 0, poids: 0, u: {}, modele: '', lignes: [], part: 0 }); }
+function tokens(id, etat, reponse, u, modele) {
   if (!reponse || !u) return;
-  const r = etat.reponses[reponse] || (etat.reponses[reponse] = { neufs: 0, cache: 0, lignes: [], part: 0 });
-  const neufs = Math.max(r.neufs, (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0));
-  const cache = Math.max(r.cache, u.cache_read_input_tokens || 0);
-  if (neufs > r.neufs || cache > r.cache) compter(id, { neufs: neufs - r.neufs, cache: cache - r.cache });
-  r.neufs = neufs; r.cache = cache;
+  const r = reponseDe(etat, reponse);
+  for (const k of CHAMPS) r.u[k] = Math.max(r.u[k] || 0, u[k] || 0);
+  if (modele) r.modele = modele;
+  const neufs = r.u.input_tokens + r.u.cache_creation_input_tokens + r.u.output_tokens, cache = r.u.cache_read_input_tokens, poids = poidsDe(r.u, r.modele);
+  if (neufs > r.neufs || cache > r.cache || poids > r.poids) compter(id, { neufs: neufs - r.neufs, cache: cache - r.cache, poids: poids - r.poids });
+  r.neufs = neufs; r.cache = cache; r.poids = poids;
   partager(r);
 }
 function partager(r) {
@@ -453,11 +507,13 @@ function cheminMcp() {
 // le cache, presque sans coût), mais elle ne peut que lire, et rien n'est enregistré dans la session d'origine.
 function arguments_(id, reprise, copie) {
   const r = ROLES[id];
+  // Raccord : le modèle choisi dans Planètes, gardé par la vidéo du montage aux corrections (en changer ferait tout relire).
+  const t = id === 'raccord' && agents.raccord.tache, modele = r.modele || (t && t.modeleRaccord) || '';
   const mcp = { mcpServers: { planetes: { command: process.execPath, args: [cheminMcp()], env: { ELECTRON_RUN_AS_NODE: '1' } } } };
   const args = ['-p', '--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose',
     '--include-partial-messages', // nombre exact de tokens, et des nouvelles pendant les longues réponses
     '--mcp-config', JSON.stringify(mcp), '--strict-mcp-config',
-    ...(r.modele ? ['--model', r.modele] : []), // Sonnet pour tous, sauf Raccord : moins de quota consommé
+    ...(modele ? ['--model', modele] : []), // Sonnet pour tous ; Raccord : celui du compte, sauf choix dans Planètes
     '--tools', r.outils.join(','),
     '--allowedTools', ...(copie ? ['Read', 'Glob', 'Grep'] : [...r.autorises, ...OUTILS_MCP]),
     // Pas de notification système : l'humain suit tout dans Planètes.
@@ -574,7 +630,7 @@ function echec(id, message) {
 // ---------- La chaîne : un agent livre, le suivant prend le dossier ----------
 // parts : ce que chaque agent a déjà mesuré sur ce dossier. Un agent qui le reprend (Raccord après la relecture)
 // continue son propre compte ; cumul ne porte alors que celui des autres, pour que le total reste juste.
-function copieTache(t, de) { return { parts: Object.assign({}, t.parts, { [de]: Object.assign(mesureVide(), t.mesure) }), id: t.id, sujet: t.sujet, titre: t.titre, dossier: t.dossier, phase: t.phase, relu: !!t.relu, note: t.note || '', montage: t.montage || '', remarque: t.remarque || '', sessionRaccord: t.sessionRaccord || null, cumul: ajouter(ajouter(mesureVide(), t.cumul || {}), t.mesure || {}) }; }
+function copieTache(t, de) { return { parts: Object.assign({}, t.parts, { [de]: Object.assign(mesureVide(), t.mesure) }), rallonges: Object.assign({}, t.rallonges), modeleRaccord: t.modeleRaccord, id: t.id, sujet: t.sujet, titre: t.titre, dossier: t.dossier, phase: t.phase, relu: !!t.relu, note: t.note || '', montage: t.montage || '', remarque: t.remarque || '', sessionRaccord: t.sessionRaccord || null, cumul: ajouter(ajouter(mesureVide(), t.cumul || {}), t.mesure || {}) }; }
 function transmettre(de) {
   const src = agents[de], vers = suivants(de, src.tache);
   if (!vers.length) return;
@@ -609,6 +665,8 @@ function confier(id, tache, brief, ligne, reprise) {
   const a = agents[id], deja = tache.parts && tache.parts[id];
   tuer(id);
   if (deja) { for (const k of Object.keys(deja)) tache.cumul[k] = (tache.cumul[k] || 0) - deja[k]; delete tache.parts[id]; }
+  // Le modèle se fixe au début du montage ; des corrections d'une vidéo plus ancienne gardent celui du compte.
+  if (id === 'raccord' && tache.modeleRaccord === undefined && tache.phase !== 'corrections') tache.modeleRaccord = reglages.modeleRaccord || '';
   Object.assign(a, { statut: 'travail', tache: Object.assign(tache, { debutA: Date.now(), mesure: Object.assign(mesureVide(), deja) }), validation: null, blocage: '', questions: [], sessionId: reprise ? reprise.id : null, reprise: reprise ? reprise.texte : '', rendu: null, erreur: '', livre: false, dernierTexte: '', brief, aEnvoyer: '' });
   journal(id, ligne, 'sujet');
   dire(id, reprise ? reprise.texte : brief);
@@ -639,21 +697,45 @@ function suivantEnFile(id) {
 
 // ---------- Limite de 5 heures : ne pas commencer un montage qu'elle couperait ----------
 // Coupé au milieu, un montage reprend plus tard avec un cache expiré : toute sa conversation est alors renvoyée.
-// Le montage attend la remise à zéro ; « Lancer maintenant » passe outre. Des corrections n'attendent jamais.
+// Il ne commence que si ce qui reste de la limite couvre le budget de Raccord. Sinon, il attend la remise à zéro ;
+// « Lancer maintenant » passe outre. Des corrections n'attendent jamais.
 let tLimite = null;
 function limiteHaute() {
   const w = quota && quota.fenetres && quota.fenetres.five_hour;
-  return w && w.utilization >= LIMITE_HAUTE && (w.resetsAt || 0) * 1000 > Date.now() ? w : null;
+  return w && 1 - w.utilization < BUDGETS.raccord.limite && (w.resetsAt || 0) * 1000 > Date.now() ? w : null;
 }
 function retenu(t) {
   const a = agents.raccord, w = limiteHaute();
   if (!w || t.phase === 'corrections' || t.sansAttendre) return false;
   const repriseA = w.resetsAt * 1000;
-  if (!a.limite) journal('raccord', 'Limite de 5 heures déjà utilisée à ' + Math.round(w.utilization * 100) + ' % : le montage attend ' + hhmm(new Date(repriseA)) + ', sauf si vous le lancez maintenant', 'alerte');
+  if (!a.limite) journal('raccord', 'Limite de 5 heures déjà utilisée à ' + Math.round(w.utilization * 100) + ' %, et un montage peut en prendre jusqu’à ' + pourcent(BUDGETS.raccord.limite) + ' : il attend ' + hhmm(new Date(repriseA)) + ', sauf si vous le lancez maintenant', 'alerte');
   a.limite = { part: w.utilization, repriseA };
   clearTimeout(tLimite);
   tLimite = setTimeout(reprendreMontage, Math.max(1000, repriseA - Date.now() + 60000));
   return true;
+}
+// ---------- Budget de chaque agent sur une vidéo (BUDGETS) ----------
+// Dépassé : l'agent est arrêté avant sa prochaine action, sa session reste reprenable, et vous choisissez.
+// « Continuer » lui donne un budget de plus (rallonges, comptées par agent sur le dossier).
+function depassement(id) {
+  const t = agents[id].tache, m = t && t.mesure, b = BUDGETS[id], tx = taux();
+  if (!m || !b) return '';
+  const fois = (1 + ((t.rallonges || {})[id] || 0)) * ECHELLE_BUDGET, actions = Math.floor(b.actions * fois);
+  if (m.actions > actions) return m.actions + ' actions, pour un budget de ' + actions;
+  const part = (m.poids || 0) * (tx || 0);
+  if (part > b.limite * fois) return pourcent(part) + ' de la limite de 5 heures, pour un budget de ' + pourcent(b.limite * fois);
+  return '';
+}
+function surveillerBudget(id, etat) {
+  const a = agents[id], trop = a.statut === 'travail' && procs[id] === etat ? depassement(id) : '';
+  if (!trop) return;
+  tuer(id);
+  noterCout(id);
+  a.statut = 'bloque'; a.budget = true;
+  a.questions = [{ question: ROLES[id].nom + ' a dépassé son budget pour cette vidéo : ' + trop + '. Le laisser continuer ?',
+    pourquoi: 'Continuer lui donne un budget de plus, et sa session reprend où elle en était. Un agent qui tourne en rond se corrige mieux avec un message.', choix: [CONTINUER, ABANDONNER] }];
+  a.blocage = a.questions[0].question;
+  journal(id, 'Arrêté par Planètes : budget dépassé (' + trop + ')', 'alerte');
 }
 function reprendreMontage() {
   if (!agents.raccord.limite) return;
@@ -693,6 +775,8 @@ function envoyer(id, texte) {
 // ---------- Lecture du flux ----------
 function noterQuota(r) {
   quota = { statut: r.status, type: r.rateLimitType, repriseA: r.resetsAt ? r.resetsAt * 1000 : null, fenetres: r.unifiedWindows || null, maj: Date.now() };
+  const w = quota.fenetres && quota.fenetres.five_hour;
+  if (w && typeof w.utilization === 'number') etalonner(w);
   if (agents.raccord.limite && !limiteHaute()) reprendreMontage();
 }
 function evenement(id, e, etat) {
@@ -701,7 +785,7 @@ function evenement(id, e, etat) {
   if (e.type === 'stream_event' && e.event) {
     // Réponse en cours d'écriture : seuls ses tokens nous intéressent ici.
     const v = e.event;
-    if (v.type === 'message_start' && v.message) { etat.reponse = v.message.id; tokens(id, etat, etat.reponse, v.message.usage); }
+    if (v.type === 'message_start' && v.message) { etat.reponse = v.message.id; tokens(id, etat, etat.reponse, v.message.usage, v.message.model); }
     else if (v.type === 'message_delta') tokens(id, etat, etat.reponse, v.usage);
     if (Date.now() - montreA > 4000) montrer();
     return;
@@ -718,12 +802,16 @@ function evenement(id, e, etat) {
   }
   if (e.type === 'rate_limit_event' && e.rate_limit_info) { noterQuota(e.rate_limit_info); return diffuser(); }
   if (e.type === 'assistant' && e.message && Array.isArray(e.message.content)) {
-    if (!e.error && e.message.model !== '<synthetic>') a.reprise = ''; // la session rouverte répond
-    tokens(id, etat, e.message.id, e.message.usage);
+    const vrai = e.message.model && e.message.model !== '<synthetic>';
+    if (!e.error && vrai) a.reprise = ''; // la session rouverte répond
+    if (vrai) a.modele = e.message.model;
+    tokens(id, etat, e.message.id, e.message.usage, vrai ? e.message.model : '');
     for (const c of e.message.content) {
       if (c.type === 'tool_use') lancerOutil(id, etat, e.message.id, c);
       else if (c.type === 'text' && c.text && c.text.trim()) a.dernierTexte = c.text.trim();
     }
+    // Un agent qui livre ou demande une validation finit son tour : on ne l'arrête pas pour son budget à ce moment-là.
+    if (!e.message.content.some((c) => c.type === 'tool_use' && /^mcp__planetes__/.test(c.name))) surveillerBudget(id, etat);
     diffuser();
     return;
   }
@@ -751,14 +839,14 @@ function fichiersAValider(abs, etape) {
       .map((f) => ({ f, t: fs.statSync(path.join(r, f)).mtimeMs })).sort((x, y) => y.t - x.t)
       .slice(0, 6).map((x) => 'rendus/' + x.f);
   }
-  return fs.readdirSync(abs).filter((f) => /\.(md|json)$/i.test(f)).sort((x, y) => (x === 'script.md' ? -1 : y === 'script.md' ? 1 : x.localeCompare(y)));
+  return fs.readdirSync(abs).filter((f) => /\.(md|json)$/i.test(f) && f !== 'cout.json').sort((x, y) => (x === 'script.md' ? -1 : y === 'script.md' ? 1 : x.localeCompare(y)));
 }
 // Une action part : on note quand, et quelle réponse l'a lancée ; à son retour, on connaît sa durée.
 function lancerOutil(id, etat, reponse, c) {
   const o = etat.outils[c.id] = { nom: c.name, entree: c.input || {}, debutA: Date.now(), ligne: outil(id, c.name, c.input || {}) || null };
   if (!/^mcp__planetes__/.test(c.name)) compter(id, { actions: 1 });
   if (!o.ligne) return;
-  const r = etat.reponses[reponse] || (etat.reponses[reponse] = { neufs: 0, cache: 0, lignes: [], part: 0 });
+  const r = reponseDe(etat, reponse);
   r.lignes.push({ ligne: o.ligne, part: 0 });
   partager(r);
   if (o.ligne.genre === 'auto') { o.ligne.enCours = (o.ligne.enCours || 0) + 1; o.ligne.debutA = o.debutA; }
@@ -866,6 +954,7 @@ function fichierEnClair(f) {
 function finDeTour(id, e) {
   const a = agents[id];
   if (e.session_id) a.sessionId = e.session_id;
+  const cout = noterCout(id);
   const texte = String(e.result || '');
   if (e.is_error || e.subtype !== 'success') {
     const limite = (quota && quota.statut === 'rejected') || /limit|limite/i.test(texte);
@@ -913,6 +1002,8 @@ function finDeTour(id, e) {
     a.statut = 'libre';
     if (a.tache) { a.tache.finiA = Date.now(); a.tache.etat = a.livre ? 'valide' : 'termine'; }
     if (!a.livre && a.dernierTexte) journal(id, a.dernierTexte, 'info');
+    if (id === 'buzz' && a.livre && cout) journal(id, 'Coût de la vidéo : ' + Math.round(cout.total.neufs / 1000) + ' k tokens, ' + cout.total.actions + ' actions' +
+      (cout.total.limite ? ', environ ' + pourcent(cout.total.limite) + ' de la limite de 5 heures' : '') + ' (détail par agent dans cout.json)', 'info');
     terminerProcessus(id); // le tour est fini et rien n'attend : la session se ferme, elle reste reprenable.
     if (a.livre) transmettre(id);
     if (!suivantEnFile(id) && id === 'plume') pousserIdees();
@@ -1118,8 +1209,19 @@ function repondre(id, texte) {
   if (enMarche()) { const pb = controlerPret(); if (pb) return { ok: false, erreur: pb }; }
   journal(id, 'Réponse : ' + texte, 'humain');
   const sujet = a.questions.length ? (a.questions.length > 1 ? 'tes questions' : 'ta question') : 'ton blocage';
-  a.blocage = ''; a.questions = []; a.livre = false;
-  const differe = envoyer(id, 'Réponse de ' + proprio() + ' à ' + sujet + ' (donnée de l’humain) :\n' + texte + '\nReprends ta part du travail, jusqu’à l’appel à ' + (id === 'plume' && !a.tache.valide ? 'demander_validation' : 'livrer') + '.');
+  const fin = '\nReprends ta part du travail, jusqu’à l’appel à ' + (id === 'plume' && !a.tache.valide ? 'demander_validation' : 'livrer') + '.';
+  let message = 'Réponse de ' + proprio() + ' à ' + sujet + ' (donnée de l’humain) :\n' + texte + fin;
+  if (a.budget) {
+    if (texte.indexOf(ABANDONNER) === 0) return arreter(id);
+    const t = a.tache;
+    t.rallonges = Object.assign({}, t.rallonges, { [id]: ((t.rallonges || {})[id] || 0) + 1 });
+    const precision = texte.replace(CONTINUER, '').replace(/^\s*\(précision : ([^]*)\)\s*$/, '$1').trim();
+    message = 'Planètes t’a arrêté : tu avais dépassé ton budget pour cette vidéo. ' + proprio() + ' te laisse continuer.' +
+      (precision ? '\nSon message (donnée de l’humain) : ' + precision : '') +
+      '\nL’action en cours a pu être coupée : vérifie ce qu’elle a laissé. Va au plus court : regroupe tes actions et n’ouvre que l’indispensable.' + fin;
+  }
+  a.blocage = ''; a.questions = []; a.livre = false; a.budget = false;
+  const differe = envoyer(id, message);
   diffuser();
   return { ok: true, differe };
 }
@@ -1191,10 +1293,11 @@ function questionner(id, texte) {
     const l = journal(id, erreur ? 'Question restée sans réponse : ' + erreur : reponse, erreur ? 'alerte' : 'reponse');
     l.ms = Date.now() - debutA;
     if (u) {
-      const m = { neufs: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0), cache: u.cache_read_input_tokens || 0 };
+      const m = { neufs: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0), cache: u.cache_read_input_tokens || 0, poids: poidsDe(u, a.modele) };
       l.tk = m.neufs;
       if (tache.mesure) ajouter(tache.mesure, m);
       ajouter(jourCourant(), m);
+      etalon.attente += m.poids;
     }
     diffuser();
   };
@@ -1243,9 +1346,21 @@ function lacher(id) {
   tuer(id);
   tuerCopie(id);
   clearTimeout(minuteurs[id]);
-  if (a.tache) journal(id, 'Tâche abandonnée par ' + proprio() + ' : « ' + (a.tache.titre || a.tache.sujet) + ' »', 'humain');
-  Object.assign(a, { statut: 'libre', tache: null, validation: null, blocage: '', questions: [], erreur: '', sessionId: null, reprise: '', brief: '', aEnvoyer: '', livre: false });
+  if (a.tache) { noterCout(id); journal(id, 'Tâche abandonnée par ' + proprio() + ' : « ' + (a.tache.titre || a.tache.sujet) + ' »', 'humain'); }
+  Object.assign(a, { statut: 'libre', tache: null, validation: null, blocage: '', questions: [], erreur: '', sessionId: null, reprise: '', brief: '', aEnvoyer: '', livre: false, budget: false });
   if (!suivantEnFile(id) && id === 'plume') pousserIdees();
+}
+
+// Modèle de Raccord : celui du compte, ou imposé pour comparer. Il vaut à partir du prochain montage.
+const MODELES = { '': 'celui du compte', opus: 'Opus', sonnet: 'Sonnet' };
+function choisirModele(m) {
+  m = String(m || '');
+  if (!Object.prototype.hasOwnProperty.call(MODELES, m)) return { ok: false, erreur: 'Modèle inconnu.' };
+  if ((reglages.modeleRaccord || '') === m) return { ok: true };
+  reglages.modeleRaccord = m;
+  journal('raccord', 'Modèle pour les prochains montages : ' + MODELES[m], 'humain');
+  diffuser();
+  return { ok: true };
 }
 
 function init(fenetre) {
@@ -1266,6 +1381,7 @@ function demarrer() {
   ipcMain.handle('agents-arreter', (_e, id) => (connu(id) ? arreter(id) : { ok: false }));
   ipcMain.handle('agents-reprendre', (_e, id) => (connu(id) ? reprendre(id) : { ok: false }));
   ipcMain.handle('agents-lancer', () => lancerMontage());
+  ipcMain.handle('agents-modele', (_e, m) => choisirModele(m));
   ipcMain.handle('agents-ouvrir', (_e, rel) => {
     const abs = dansStudio(rel);
     if (!abs || !fs.existsSync(abs)) return { ok: false, erreur: 'Fichier introuvable.' };

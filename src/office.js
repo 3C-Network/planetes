@@ -335,12 +335,14 @@ var OFFICE = (function () {
     // Chaque dossier prend l'étape de l'agent le plus avancé qui le tient ; un dossier transmis
     // que plus personne ne tient a fini la chaîne. Un changement d'étape fait rouler un chariot.
     // Écho et Bobine travaillent en même temps sur un dossier (snap.jonctions : ce que chacun a déjà livré).
-    // Il est montré chez Écho tant qu'elle y travaille, puis chez Bobine. Les tokens des deux s'additionnent.
+    // Il est montré chez Écho tant qu'elle y travaille, puis chez Bobine. Les tokens des deux s'additionnent (k : neufs ou poids).
     function duo(ags, j, tid) {
       function chez(aid) { var t = ags[aid].tache; return !!(!j[aid] && t && t.id === tid); }
-      function part(aid) { return j[aid] ? j[aid].cumul.neufs - j.cumul.neufs : chez(aid) && ags[aid].tache.mesure ? ags[aid].tache.mesure.neufs : 0; }
-      return { st: chez('echo') ? 'voix' : chez('bobine') ? 'medias' : j.echo ? 'att-bobine' : 'valide', deux: chez('echo') && chez('bobine'), tokens: j.cumul.neufs + part('echo') + part('bobine') };
+      function part(aid, k) { return j[aid] ? (j[aid].cumul[k] || 0) - (j.cumul[k] || 0) : chez(aid) && ags[aid].tache.mesure ? ags[aid].tache.mesure[k] || 0 : 0; }
+      function total(k) { return (j.cumul[k] || 0) + part('echo', k) + part('bobine', k); }
+      return { st: chez('echo') ? 'voix' : chez('bobine') ? 'medias' : j.echo ? 'att-bobine' : 'valide', deux: chez('echo') && chez('bobine'), tokens: total('neufs'), poids: total('poids') };
     }
+    function somme(t, k) { return ((t.cumul && t.cumul[k]) || 0) + ((t.mesure && t.mesure[k]) || 0); }
     function syncProds(ags) {
       var found = {}, jonctions = (o.agSnap && o.agSnap.jonctions) || {};
       REAL_IDS.forEach(function (aid) {
@@ -360,7 +362,8 @@ var OFFICE = (function () {
         p.final = st === 'montage' && t.phase === 'rendu-final';
         p.deux = !!(d && d.deux);
         p.rendu = p.final ? ags.raccord.rendu : null;
-        p.tokens = d ? d.tokens : ((t.cumul && t.cumul.neufs) || 0) + ((t.mesure && t.mesure.neufs) || 0);
+        p.tokens = d ? d.tokens : somme(t, 'neufs');
+        p.poids = d ? d.poids : somme(t, 'poids');
         if (st === 'review1' || st === 'review2') { p.validAgent = st === 'review1' ? 'plume' : 'raccord'; p.valid = (ags[p.validAgent] && ags[p.validAgent].validation) || null; }
         else { p.validAgent = null; p.valid = null; }
         if (p.rs === undefined) {
@@ -737,7 +740,7 @@ var OFFICE = (function () {
       var who = p.stage === 'route' ? (o.carrying(p) ? o.carrying(p) + ' transporte le dossier' : 'En attente d’un chariot') : p.final ? (p.rendu ? AGENTS.rendu(p.rendu) : 'Raccord fait le rendu final') : p.deux ? 'Écho enregistre la voix, Bobine cherche les médias' : STAGE[p.stage];
       return '<div class="prod"><div class="prod-h"><span class="sq" style="background:' + p.color + '"></span><b>' + esc(p.title) + '</b></div>' +
         '<div class="steps" title="' + esc(STEPS[idx]) + '">' + STEPS.map(function (s, i) { return '<i class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + '" title="' + esc(s) + '"></i>'; }).join('') + '</div>' +
-        (p.tokens ? '<div class="prod-s"><span>' + AGENTS.nb(p.tokens) + ' tokens depuis le début</span></div>' : '') +
+        (p.tokens ? '<div class="prod-s"><span>' + AGENTS.nb(p.tokens) + ' tokens depuis le début' + (AGENTS.limite(p.poids) ? ' · ' + AGENTS.limite(p.poids) : '') + '</span></div>' : '') +
         '<div class="prod-s"><span>' + esc(who) + '</span><span>Étape ' + Math.min(idx + 1, STEPS.length) + ' / ' + STEPS.length + '</span></div></div>';
     }
     function reviewCard(p) {
@@ -778,6 +781,14 @@ var OFFICE = (function () {
       return '<details class="dire" data-open="dire-' + aid + '"><summary>Poser une question à ' + esc(nom) + '</summary>' + poser(aid, a, nom, 'Votre question') + '<div class="row2">' + boutonQuestion(aid, a, block, 'second') + '</div></details>';
     }
 
+    // Modèle de Raccord, pour comparer une vidéo sur chacun. Il vaut à partir du prochain montage.
+    function choixModele() {
+      var v = (snap().reglages || {}).modeleRaccord || '';
+      return '<label class="fl" for="modele-raccord">Modèle de Raccord</label><select id="modele-raccord" class="field" data-modele>' +
+        [['', 'Celui du compte'], ['opus', 'Opus'], ['sonnet', 'Sonnet']].map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === v ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') +
+        '</select><div class="hint">Vaut à partir du prochain montage, jusqu’à la fin de la vidéo. Pour comparer, gardez le même sujet : coût, relecture de Loupe, votre avis.</div>';
+    }
+
     // ----- Les trois zones du panneau : en-tête, contenu qui défile, pied -----
     function render() {
       var team = o.team, head = '', body = '', foot = '';
@@ -786,7 +797,7 @@ var OFFICE = (function () {
       if (ui.mode === 'member' && team[ui.sel]) {
         var m = team[ui.sel], tl = taskLine(m), aid = AGENT_OF[m.id], a = real() && aid ? ag(aid) : null;
         head = back + '<div class="who"><span class="sq" style="background:' + DOT[tl.st] + '"></span><div><div class="eyebrow">' + esc(m.def.role) + (aid && real() ? ' · Claude Code' : '') + '</div><h2>' + esc(m.def.name) + '</h2></div>' + pill(tl.st, tl.pill || ST_TXT[tl.st]) + '</div>' +
-          '<div class="now"><b>' + esc(tl.main) + '</b>' + (tl.since ? '<span>' + ago(tl.since) + '</span>' : '') + (a && a.tache && a.tache.mesure ? '<span>' + AGENTS.mesure(a.tache.mesure) + '</span>' : '') + nouvelles(a, m.def.name) + '</div>';
+          '<div class="now"><b>' + esc(tl.main) + '</b>' + (tl.since ? '<span>' + ago(tl.since) + '</span>' : '') + (a && a.tache && a.tache.mesure ? '<span>' + AGENTS.mesure(a.tache.mesure) + '</span>' : '') + (a && a.modele ? '<span>Modèle : ' + esc(AGENTS.modele(a.modele)) + '</span>' : '') + nouvelles(a, m.def.name) + '</div>';
         if (m.def.biblio) {
           body = '<div class="empty">' + esc(m.def.name) + ' transporte les dossiers entre les studios, l’étagère des validations et le tube du coffre, avec son chariot. L’ascenseur relie les deux étages.</div>' + thread(m);
         } else body = thread(m) + (a && a.question ? '<div class="note"><span class="gear"></span><span>' + esc(m.def.name) + ' répond à votre question…</span></div>' : '');
@@ -811,6 +822,7 @@ var OFFICE = (function () {
           } else if (aid === 'plume') {
             foot = '<button class="btn primary" data-pideas>Idées à produire · ' + ideas().length + '</button>';
           } else foot = '<div class="hint">' + esc(m.def.items) + '</div>';
+          if (aid === 'raccord' && a.statut === 'libre') foot += choixModele();
           if (a.statut === 'dort') foot = parler(aid, a, m.def.name, block) + foot;
           else if (['travail', 'pause', 'interrompu'].indexOf(a.statut) < 0) foot += parlerPlie(aid, a, m.def.name, block);
         } else if (!m.def.biblio) {
@@ -910,6 +922,7 @@ var OFFICE = (function () {
       });
       if (!AP) return;
       if (qq('[data-lancer]')) qq('[data-lancer]').addEventListener('click', function () { act(AP.lancerMontage(), function () { hooks.toast('Raccord commence le montage'); }); });
+      if (qq('[data-modele]')) qq('[data-modele]').addEventListener('change', function (e) { act(AP.modeleRaccord(e.target.value), function () { hooks.toast('Modèle de Raccord enregistré'); }); });
       each('[data-stop]', function (b) { b.addEventListener('click', function () { act(AP.arreter(b.getAttribute('data-stop')), function () { hooks.toast('Tâche abandonnée'); }); }); });
       each('[data-resume]', function (b) { b.addEventListener('click', function () { act(AP.reprendre(b.getAttribute('data-resume'))); }); });
       each('[data-reply]', function (b) { b.addEventListener('click', AGENTS.brancher(pn, b.getAttribute('data-reply'), hooks.toast)); });

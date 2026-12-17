@@ -89,8 +89,19 @@ l'écran reste aussi allumé). Quand plus rien ne tourne, il retrouve ses régla
 **Vidéo finale** : l'appli la calcule elle-même, sans IA, dès que l'aperçu attend votre validation. Validé, le dossier part chez
 Buzz dès qu'elle est prête ; refusé, le calcul s'arrête et ses fichiers sont supprimés. Elle n'est jamais livrée sans votre accord.
 
-**Limite bien entamée** : si la limite de 5 heures est déjà utilisée à moitié ou plus, un nouveau montage attend sa remise à zéro.
-Une fenêtre propose de le lancer quand même (aussi dans le panneau de Raccord).
+**Limite bien entamée** : un nouveau montage ne commence que s'il reste assez de la limite de 5 heures pour couvrir le budget
+de Raccord (45 % aujourd'hui) ; sinon, il attend sa remise à zéro. Une fenêtre propose de le lancer quand même (aussi dans le panneau de Raccord).
+
+**Budget de chaque agent** : sur une vidéo, chaque agent a un plafond d'actions et de part de la limite de 5 heures
+(`BUDGETS` dans `agents/supervisor.js`). Au-delà, Planètes l'arrête avant sa prochaine action et demande : **Continuer**
+(un budget de plus, la session reprend où elle en était) ou **Abandonner la tâche**. Les budgets sont réglés au-dessus de ce
+que coûte une vidéo aujourd'hui : ils arrêtent un agent qui s'emballe, et baisseront à chaque version (voir FEUILLE_DE_ROUTE.md).
+
+**Coût de chaque vidéo** : le fichier `cout.json` du dossier de la production garde, agent par agent, les tokens, le contexte
+relu, les actions, le temps de travail, le modèle et la part estimée de la limite. Buzz en écrit le total dans son fil à la fin.
+
+**Modèle de Raccord** : dans son panneau, quand il est disponible : celui du compte, Opus ou Sonnet. Le choix vaut à partir du
+prochain montage et reste le même jusqu'à la fin de la vidéo (en changer en route ferait tout relire). Les autres agents sont sur Sonnet.
 
 **Panneau de droite** : le tableau de bord (ce qui vous attend, les productions et leur étape sur 10,
 ce que fait chaque agent en une phrase), puis, en cliquant sur un agent, son fil de discussion.
@@ -101,6 +112,9 @@ un clic la déroule (remise à zéro, actions, temps de travail, détail par age
 au-dessus de lui, et chaque action du fil affiche ses tokens et sa durée. « ≈ » : la réponse de Claude a lancé plusieurs
 actions, ses tokens sont partagés entre elles. Les tokens affichés ne comptent pas le contexte déjà connu, relu depuis le
 cache à chaque réponse ; il est indiqué à part. Après 1 min 30 sans nouvelle d'un agent, l'appli dit ce qui est en cours.
+La **part de la limite** (« ≈ 9 % de la limite ») est estimée : Claude envoie de temps en temps la part utilisée de la fenêtre
+de 5 heures, et Planètes rapporte sa hausse aux tokens dépensés entre-temps, pondérés comme les tarifs de l'API. L'estimation
+apparaît après quelques relevés et s'affine ensuite. Votre usage de Claude ailleurs, pendant que les agents travaillent, leur est compté.
 
 **Alertes** : une fenêtre s'ouvre, sur n'importe quel écran, quand un agent rencontre une erreur, attend une réponse ou que la
 limite est atteinte ; son bouton mène à l'agent. Sur « Action refusée par les garde-fous », le « i » montre l'action
@@ -132,8 +146,8 @@ Sans configuration, l'appli tourne en **mode démo**. Une fois `src/config.js` r
 
 | Commande | Rôle |
 | --- | --- |
-| `npm test` | Teste le superviseur (file d'idées, Démarrer / Arrêter, reprise, questions, corrections, rendu final, limite) avec un faux `claude` et un faux rendu, sans abonnement |
-| `npx electron dev/capture.js <scenario.json>` | Captures d'écran d'un scénario (voir l'en-tête du fichier) ; `"agents": true` branche le vrai superviseur sur le faux `claude` |
+| `npm test` | Teste le superviseur (file d'idées, Démarrer / Arrêter, reprise, questions, corrections, rendu final, limite, budgets, coût par vidéo, modèle de Raccord) avec un faux `claude` et un faux rendu, sans abonnement |
+| `npx electron dev/capture.js <scenario.json>` | Captures d'écran d'un scénario (voir l'en-tête du fichier) ; `"agents": true` branche le vrai superviseur sur le faux `claude`, `"etat"` complète l'état de départ |
 | ouvrir `dev/demo.html` | Démo sans Supabase |
 | ouvrir `dev/qg-fake.html` | Présence à plusieurs onglets avec un faux Supabase (`pierre@demo.test`, `membre2@demo.test`, `membre3@demo.test`) |
 
