@@ -13,6 +13,8 @@ fs.mkdirSync(path.join(studio, '.claude', 'skills', 'script'), { recursive: true
 fs.mkdirSync(path.join(studio, 'productions', '2026-12-13_test'), { recursive: true });
 fs.writeFileSync(path.join(studio, 'AGENTS.md'), '# test');
 fs.writeFileSync(path.join(studio, '.claude', 'skills', 'script', 'SKILL.md'), '# test');
+for (const c of ['crash-test', '_modele']) { fs.mkdirSync(path.join(studio, 'chaines', c), { recursive: true }); fs.writeFileSync(path.join(studio, 'chaines', c, 'charte.md'), '# ' + c); }
+fs.writeFileSync(path.join(studio, 'CHARTE.md'), '# commune');
 fs.writeFileSync(path.join(tmp, 'agents.json'), JSON.stringify({ reglages: { studioDir: studio, owner: 'Testeur' } }));
 process.env.PLANETES_CLAUDE = path.join(__dirname, 'faux-claude.js');
 process.env.PLANETES_RENDU = path.join(__dirname, 'faux-rendu.js');
@@ -51,8 +53,12 @@ const attendre = async (quoi, f, ms = 15000) => {
   assert.ok(e.pret.connecte && e.pret.studioOk, 'Claude (faux) prêt');
   assert.strictEqual(e.production, 'arret', 'à l’arrêt au lancement');
 
+  // Les chaînes du studio, sans le modèle ; une idée ne part que vers une chaîne connue.
+  assert.deepStrictEqual(e.chaines, ['crash-test']);
+  assert.ok(!(await ipc('agents-idee', 'Idée', 'Testeur', 'inconnue')).ok, 'chaîne inconnue refusée');
+
   // Deux idées pendant l'arrêt : personne ne bouge.
-  assert.ok((await ipc('agents-idee', 'Première idée', 'Testeur')).ok);
+  assert.ok((await ipc('agents-idee', 'Première idée', 'Testeur', 'crash-test')).ok);
   assert.ok((await ipc('agents-idee', 'Deuxième idée')).ok);
   e = await ipc('agents-etat');
   assert.strictEqual(e.idees.length, 2); assert.strictEqual(e.agents.plume.statut, 'libre');
@@ -61,6 +67,7 @@ const attendre = async (quoi, f, ms = 15000) => {
   assert.ok((await ipc('agents-production', true)).ok);
   e = await ipc('agents-etat');
   assert.strictEqual(e.agents.plume.tache.sujet, 'Première idée'); assert.strictEqual(e.idees.length, 1);
+  assert.ok(/Note « Chaîne : crash-test »[^]*Chaîne de cette vidéo : crash-test\. Lis CHARTE\.md/.test(e.agents.plume.brief), 'Plume sait quelle charte lire');
   await attendre('validation 1', async () => (await ipc('agents-etat')).agents.plume.statut === 'attente');
 
   // Arrêter, puis valider : la réponse est gardée pour le démarrage.
@@ -171,6 +178,39 @@ const attendre = async (quoi, f, ms = 15000) => {
   assert.strictEqual(cout.total.neufs, Object.values(cout.agents).reduce((s, x) => s + x.neufs, 0));
   assert.strictEqual(cout.agents.raccord.modele, 'claude-opus-faux', 'sans choix, Raccord a le modèle du compte');
   assert.strictEqual(cout.agents.echo.modele, 'claude-sonnet-faux');
+  assert.strictEqual(cout.chaine, 'crash-test', 'la chaîne suit la vidéo jusqu’à Buzz');
+  assert.ok(/Chaîne de cette vidéo : crash-test/.test(e.agents.buzz.brief));
+
+  // Vidéo terminée : marquer comme publiée, avec ce que le bilan comparera.
+  const DOS = 'productions/2026-12-13_test';
+  fs.writeFileSync(path.join(studio, DOS, 'publication.md'), '# kit');
+  let tv = await ipc('agents-terminees');
+  assert.deepStrictEqual(tv.videos.map((x) => [x.dossier, x.chaine, x.publiee.length]), [[DOS, 'crash-test', 0]]);
+  const pub = { chaine: 'crash-test', plateforme: 'TikTok', langue: 'FR', lien: 'https://www.tiktok.com/@x/video/1', date: '2026-12-20' };
+  assert.ok(!(await ipc('agents-publiee', DOS, Object.assign({}, pub, { lien: 'javascript:alert(1)' }))).ok, 'lien https seulement');
+  assert.ok(!(await ipc('agents-publiee', 'productions/../AGENTS.md', pub)).ok, 'hors des productions');
+  tv = await ipc('agents-publiee', DOS, pub);
+  assert.strictEqual(tv.videos[0].publiee[0].lien, pub.lien);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(studio, DOS, 'publiee.json'), 'utf8'))[0].plateforme, 'TikTok');
+  tv = await ipc('agents-retirer-publiee', DOS, 0);
+  assert.strictEqual(tv.videos[0].publiee.length, 0);
+
+  // Les .md dans l'appli : productions et ma chaîne modifiables ; CHARTE.md et les autres chaînes en lecture seule.
+  let md = await ipc('agents-lire-md', DOS + '/publication.md');
+  assert.ok(md.ok && md.modifiable && md.texte === '# kit');
+  assert.ok((await ipc('agents-ecrire-md', DOS + '/publication.md', '# kit v2', md.mtime)).ok);
+  assert.ok(!(await ipc('agents-ecrire-md', DOS + '/publication.md', '# écrase', md.mtime)).ok, 'fichier changé depuis son ouverture');
+  md = await ipc('agents-lire-md', 'CHARTE.md');
+  assert.ok(md.ok && !md.modifiable);
+  assert.ok(!(await ipc('agents-ecrire-md', 'CHARTE.md', 'x', md.mtime)).ok, 'charte commune en lecture seule');
+  assert.ok(!(await ipc('agents-lire-md', 'AGENTS.md')).ok && !(await ipc('agents-lire-md', 'productions/../AGENTS.md')).ok, 'rien hors des productions et des chartes');
+  assert.ok(!(await ipc('agents-lire-md', 'chaines/crash-test/charte.md')).modifiable, 'pas ma chaîne');
+  assert.ok(!(await ipc('agents-creer-chaine', 'Pas Bon')).ok && !(await ipc('agents-creer-chaine', 'crash-test')).ok);
+  assert.ok((await ipc('agents-creer-chaine', 'carnet')).ok);
+  e = await ipc('agents-etat');
+  assert.deepStrictEqual([e.chaines, e.reglages.chaine], [['carnet', 'crash-test'], 'carnet'], 'ma nouvelle chaîne');
+  md = await ipc('agents-lire-md', 'chaines/carnet/charte.md');
+  assert.ok(md.ok && md.modifiable && md.texte === '# _modele', 'copiée du modèle, et modifiable');
   assert.ok(e.agents.buzz.journal.some((l) => /^Coût de la vidéo : \d+ k tokens, \d+ actions \(détail par agent dans cout\.json\)$/.test(l.texte)), 'bilan de Buzz');
   // Poids : 2 + 1,25 × 898 + 0,1 × 5000 + 5 × 100 = 2124,5 par réponse de Sonnet, 5/3 de plus pour Opus.
   const rac = e.agents.raccord.tache.mesure;

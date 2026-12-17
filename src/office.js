@@ -748,7 +748,7 @@ var OFFICE = (function () {
         var vv = p.valid || {}, files = vv.fichiers || [], k = 'remarque-' + p.id;
         return '<div class="card"><div class="card-h"><span class="sq" style="background:' + p.color + '"></span><div><b>' + esc(vv.titre || p.title) + '</b><span>Validation ' + (vv.etape || 1) + ' · ' + esc(p.validAgent ? memberName(p.validAgent) : '') + '</span></div></div>' +
           (vv.resume ? '<div class="resume">' + esc(vv.resume) + '</div>' : '') +
-          (files.length ? '<div class="files">' + files.map(function (f) { return '<button class="file filebtn" data-open="' + esc(vv.dossier + '/' + f) + '" title="Ouvrir">' + esc(f) + '</button>'; }).join('') + '</div>' : '') +
+          (files.length ? '<div class="files">' + files.map(function (f) { return /\.md$/i.test(f) ? boutonMd(vv.dossier + '/' + f) : '<button class="file filebtn" data-open="' + esc(vv.dossier + '/' + f) + '" title="Ouvrir">' + esc(f) + '</button>'; }).join('') + '</div>' : '') +
           (p.validAgent === 'raccord' && ag('raccord').rendu ? '<div class="hint">' + esc(AGENTS.rendu(ag('raccord').rendu)) + '</div>' : '') +
           '<label class="fl" for="' + k + '">Vos remarques (obligatoires pour demander des corrections)</label>' +
           '<textarea id="' + k + '" class="field" data-keep="' + k + '" rows="2" placeholder="Ce qu’il faut changer…"></textarea>' +
@@ -787,6 +787,56 @@ var OFFICE = (function () {
       return '<label class="fl" for="modele-raccord">Modèle de Raccord</label><select id="modele-raccord" class="field" data-modele>' +
         [['', 'Celui du compte'], ['opus', 'Opus'], ['sonnet', 'Sonnet']].map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === v ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') +
         '</select><div class="hint">Vaut à partir du prochain montage, jusqu’à la fin de la vidéo. Pour comparer, gardez le même sujet : coût, relecture de Loupe, votre avis.</div>';
+    }
+
+    // ----- Chaînes : celle de chaque idée, et la mienne (préremplie sur les idées, seule charte modifiable ici) -----
+    var chIdee = '';
+    function chaines() { return (real() && snap().chaines) || []; }
+    function chaineIdee() { var l = chaines(), c = chIdee || (snap().reglages || {}).chaine; return l.indexOf(c) >= 0 ? c : l[0] || ''; }
+    function choixChaine() {
+      var l = chaines(), c = chaineIdee();
+      return l.length ? '<label class="fl" for="idee-chaine">Chaîne</label><select id="idee-chaine" class="field court" data-ichaine>' + l.map(function (x) { return '<option value="' + esc(x) + '"' + (x === c ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>' : '';
+    }
+    function boutonMd(rel, lib) { return '<button class="file filebtn" data-md="' + esc(rel) + '" title="Ouvrir dans Planètes">' + esc(lib || rel.split('/').pop()) + '</button>'; }
+    function vueChaine() {
+      var l = chaines(), mien = (snap().reglages || {}).chaine || '';
+      var body = '<label class="fl" for="ma-chaine">Ma chaîne</label><select id="ma-chaine" class="field court" data-machaine><option value="">Aucune</option>' +
+        l.map(function (x) { return '<option value="' + esc(x) + '"' + (x === mien ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>' +
+        '<div class="hint">Elle est proposée sur chaque nouvelle idée. Sa charte est la seule que vous modifiez dans Planètes.</div>' +
+        '<h3>Chartes</h3><div class="files">' + (mien ? boutonMd('chaines/' + mien + '/charte.md', 'Charte de ' + mien) : '') + boutonMd('CHARTE.md', 'Règles communes (lecture seule)') +
+        l.filter(function (x) { return x !== mien; }).map(function (x) { return boutonMd('chaines/' + x + '/charte.md', x + ' (lecture seule)'); }).join('') + '</div>' +
+        '<div class="hint">Les règles communes et les skills sont à toute l’équipe : ils se modifient par une demande de fusion sur GitHub (studio), relue par un autre membre. Pour partager une nouvelle chaîne, envoyez son dossier <b>chaines/&lt;chaîne&gt;</b> sur GitHub.</div>';
+      var foot = '<label class="fl" for="nouvelle-chaine">Ouvrir ma chaîne</label><input id="nouvelle-chaine" class="field court" data-keep="nouvelle-chaine" placeholder="Identifiant, par exemple : carnet" maxlength="31">' +
+        '<div class="row2"><button class="btn primary" data-creerchaine>Créer depuis le modèle</button></div>';
+      return { body: body, foot: foot };
+    }
+    // ----- Vidéos terminées : marquer comme publiée (chaîne, plateforme, langue, lien, date) -----
+    function chargerVideos() { if (AP) act(AP.terminees(), function (r) { if (ui.mode === 'pub') { ui.videos = r.videos; o.dirty = true; last.body = ''; } }); }
+    function aujourdhui() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    function vueVideos() {
+      var vs = ui.videos;
+      if (!vs) return '<div class="empty">Chargement…</div>';
+      if (!vs.length) return '<div class="empty">Aucune vidéo terminée pour l’instant. Une vidéo arrive ici quand Buzz a écrit son kit de publication.</div>';
+      return vs.map(function (v, i) {
+        return '<div class="card"><div class="card-h"><div><b>' + esc(v.titre) + '</b><span>' + esc((v.chaine || 'chaîne inconnue') + ' · ' + v.dossier.split('/').pop()) + '</span></div></div>' +
+          '<div class="files">' + boutonMd(v.dossier + '/script.md') + boutonMd(v.dossier + '/publication.md') + '</div>' +
+          (v.publiee.length ? '<ul class="ideas pubs">' + v.publiee.map(function (p, n) { return '<li><span>' + esc(p.plateforme + ' · ' + p.langue + ' · ' + p.date) + '<br><em>' + esc(p.lien) + '</em></span><button class="x" data-rmpub="' + i + ':' + n + '" aria-label="Retirer cette publication">×</button></li>'; }).join('') + '</ul>'
+            : '<div class="hint">Pas encore marquée comme publiée.</div>') +
+          '<details class="dire" data-open="pub-' + esc(v.dossier) + '"><summary>Marquer comme publiée</summary>' +
+            '<div class="row2"><select class="field court" data-pf="' + i + '" aria-label="Plateforme"><option>TikTok</option><option>YouTube Shorts</option><option>Instagram</option></select>' +
+            '<select class="field court" data-lg="' + i + '" aria-label="Langue"><option>FR</option><option>EN</option></select></div>' +
+            '<input class="field court" data-keep="lien-' + i + '" placeholder="Lien de la vidéo (https://…)" aria-label="Lien de la vidéo">' +
+            '<div class="row2"><input type="date" class="field court" data-dt="' + i + '" value="' + aujourdhui() + '" aria-label="Date de publication"><button class="btn primary" data-pub="' + i + '">Enregistrer</button></div></details></div>';
+      }).join('');
+    }
+    // ----- Un .md ouvert dans l'appli. En quittant, on ne perd pas des modifications sans le savoir. -----
+    function quitterMd() {
+      var e = q('[data-keep="md"]');
+      if (ui.mode === 'md' && ui.md.modifiable && e && e.value !== ui.md.texte && !window.confirm('Quitter sans enregistrer vos modifications ?')) return false;
+      var r = ui.retour || { mode: 'team' };
+      setUi(r);
+      if (r.mode === 'pub') chargerVideos();
+      return true;
     }
 
     // ----- Les trois zones du panneau : en-tête, contenu qui défile, pied -----
@@ -836,16 +886,30 @@ var OFFICE = (function () {
         body = list.map(reviewCard).join('') || '<div class="empty">Les scripts et les aperçus à valider arrivent ici, posés par les bibliothécaires sur l’étagère.</div>';
         var moving = o.prods.filter(function (p) { return p.stage === 'route'; });
         if (moving.length) body += '<div class="hint">En chemin : ' + moving.map(function (p) { return '« ' + esc(p.title) + ' »'; }).join(', ') + '</div>';
+      } else if (ui.mode === 'chaine') {
+        var vc = vueChaine();
+        head = back + '<div class="who"><div><div class="eyebrow">Studio</div><h2>Ma chaîne</h2></div></div>';
+        body = vc.body; foot = vc.foot;
+      } else if (ui.mode === 'pub') {
+        head = back + '<div class="who"><div><div class="eyebrow">Pour le bilan</div><h2>Vidéos terminées</h2></div></div>' +
+          '<div class="now"><span>Notez chaque mise en ligne : chaîne, plateforme, langue, lien et date. C’est ce que le bilan comparera.</span></div>';
+        body = vueVideos();
+      } else if (ui.mode === 'md') {
+        var mdf = ui.md;
+        head = '<button class="btn small mini" data-mdback>← Retour</button><div class="who"><div><div class="eyebrow">' + (mdf.modifiable ? 'Modifiable' : 'Lecture seule') + '</div><h2>' + esc(mdf.rel.split('/').pop()) + '</h2></div></div><div class="now"><span>' + esc(mdf.rel) + '</span></div>';
+        body = '<textarea class="field mdtxt" data-keep="md" spellcheck="false" aria-label="Contenu de ' + esc(mdf.rel) + '"' + (mdf.modifiable ? '' : ' readonly') + '>' + esc(mdf.texte) + '</textarea>';
+        foot = mdf.modifiable ? '<div class="row2"><button class="btn primary" data-mdsave>Enregistrer</button></div><div class="hint">Les agents relisent ce fichier à leur prochaine étape.</div>'
+          : '<div class="hint">' + (mdf.rel === 'CHARTE.md' ? 'Commun à toute l’équipe : il se modifie par une demande de fusion sur GitHub (studio).' : 'Charte d’une autre chaîne : seul son ou sa responsable la modifie.') + '</div>';
       } else if (ui.mode === 'ideas') {
         var il = ideas(), cur = real() ? ag('plume') : null, w = team.ecrivain;
         head = back + '<div class="who"><div><div class="eyebrow">Tableau de la salle de réunion</div><h2>Idées à produire</h2></div>' + pill(o.running ? 'work' : 'idle', o.running ? 'En marche' : 'À l’arrêt') + '</div>' +
           '<div class="now"><span>Plume les écrit dans l’ordre, une par une, tant que la production tourne.</span></div>';
         var current = cur && cur.tache && ['travail', 'attente', 'pause', 'bloque'].indexOf(cur.statut) >= 0 ? intitule(cur.tache) : (!real() && w.task ? w.task.prod.title : '');
         body = (current ? '<div class="note"><span class="ok"></span>Plume travaille sur « ' + esc(current) + ' »</div>' : '') +
-          (il.length ? '<ol class="ideas">' + il.map(function (i, n) { return '<li' + (seen['i' + i.id] ? '' : ' class="new"') + '><span class="num">' + (n + 1) + '</span><span class="t">' + pli('idee-' + i.id, i.sujet) + '</span>' + (theirs ? '' : '<button class="x" data-rmidea="' + esc(i.id) + '" aria-label="Retirer cette idée">×</button>') + '</li>'; }).join('') + '</ol>'
+          (il.length ? '<ol class="ideas">' + il.map(function (i, n) { return '<li' + (seen['i' + i.id] ? '' : ' class="new"') + '><span class="num">' + (n + 1) + '</span><span class="t">' + pli('idee-' + i.id, i.sujet) + (i.chaine ? '<em class="ich">' + esc(i.chaine) + '</em>' : '') + '</span>' + (theirs ? '' : '<button class="x" data-rmidea="' + esc(i.id) + '" aria-label="Retirer cette idée">×</button>') + '</li>'; }).join('') + '</ol>'
             : '<div class="empty">Aucune idée en attente. Ajoutez-en plusieurs, puis démarrez la production : toute l’équipe s’enchaîne.</div>');
         il.forEach(function (i) { seen['i' + i.id] = 1; });
-        if (!theirs) foot = '<label class="fl" for="idee">Nouvelle idée de vidéo</label><textarea id="idee" class="field" data-keep="idee" rows="2" placeholder="Ex. : la véritable origine du Creeper de Minecraft"></textarea>' +
+        if (!theirs) foot = choixChaine() + '<label class="fl" for="idee">Nouvelle idée de vidéo</label><textarea id="idee" class="field" data-keep="idee" rows="2" placeholder="Ex. : la véritable origine du Creeper de Minecraft"></textarea>' +
           '<div class="row2"><button class="btn primary" data-addidea>Ajouter</button>' + (o.running ? '' : '<button class="btn go" data-run2>Démarrer la production</button>') + '</div><div class="kbd">Entrée pour ajouter · Maj + Entrée pour aller à la ligne</div>';
       } else {
         // Tableau de bord.
@@ -868,7 +932,8 @@ var OFFICE = (function () {
         body += '<div class="libs">' + LIBRARIANS.map(function (d) { var m = team[d.id]; return '<button class="lib" data-member="' + d.id + '" title="' + esc(d.name + ' · ' + m.activity) + '"><span style="background:' + d.tint + '"></span>' + esc(d.name) + '</button>'; }).join('') +
           '<em>' + (moving ? moving + ' en course' : 'Chariots au repos') + '</em></div>';
         foot = theirs ? '<div class="hint">Lecture seule : les validations et la production restent réservées à ' + esc(o.owner.name) + '.</div>'
-          : '<button class="btn primary" data-pideas>Idées à produire · ' + ideas().length + '</button>';
+          : '<button class="btn primary" data-pideas>Idées à produire · ' + ideas().length + '</button>' +
+            (real() ? '<div class="row2"><button class="btn second" data-pchaine>Ma chaîne' + ((snap().reglages || {}).chaine ? ' · ' + esc(snap().reglages.chaine) : '') + '</button><button class="btn second" data-ppub>Vidéos terminées</button></div>' : '');
       }
       return { head: head, body: body, foot: foot };
     }
@@ -911,7 +976,7 @@ var OFFICE = (function () {
       each('[data-fix]', function (b) { b.addEventListener('click', function () { o.correct(byId(b.getAttribute('data-fix'))); hooks.toast('Corrections demandées'); }); });
       var addIdea = function () {
         var s = val('idee'); if (!s) { hooks.toast('Écrivez d’abord une idée'); return; }
-        if (real() && AP) act(AP.idee(s, o.owner.name), function () { clear('idee'); hooks.toast('Idée ajoutée'); });
+        if (real() && AP) act(AP.idee(s, o.owner.name, chaineIdee()), function () { clear('idee'); hooks.toast('Idée ajoutée'); });
         else { o.addIdea(s); clear('idee'); hooks.toast('Idée ajoutée'); }
       };
       if (qq('[data-addidea]')) qq('[data-addidea]').addEventListener('click', addIdea);
@@ -963,6 +1028,36 @@ var OFFICE = (function () {
         });
       });
       each('[data-open]', function (b) { if (b.tagName === 'BUTTON') b.addEventListener('click', function () { act(AP.ouvrir(b.getAttribute('data-open'))); }); });
+      // Chaînes, vidéos terminées et fichiers .md.
+      if (qq('[data-ichaine]')) qq('[data-ichaine]').addEventListener('change', function (e) { chIdee = e.target.value; });
+      if (qq('[data-machaine]')) qq('[data-machaine]').addEventListener('change', function (e) { act(AP.maChaine(e.target.value), function () { hooks.toast('Ma chaîne : ' + (e.target.value || 'aucune')); }); });
+      if (qq('[data-creerchaine]')) qq('[data-creerchaine]').addEventListener('click', function () {
+        var id = val('nouvelle-chaine'); if (!id) { hooks.toast('Écrivez d’abord l’identifiant de la chaîne'); return; }
+        act(AP.creerChaine(id), function () { clear('nouvelle-chaine'); hooks.toast('Chaîne créée : remplissez sa charte'); });
+      });
+      each('[data-pchaine]', function (b) { b.addEventListener('click', function () { setUi({ mode: 'chaine' }); }); });
+      each('[data-ppub]', function (b) { b.addEventListener('click', function () { setUi({ mode: 'pub' }); chargerVideos(); }); });
+      each('[data-md]', function (b) {
+        b.addEventListener('click', function () { var retour = ui; act(AP.lireMd(b.getAttribute('data-md')), function (r) { setUi({ mode: 'md', md: r, retour: retour }); }); });
+      });
+      if (qq('[data-mdback]')) qq('[data-mdback]').addEventListener('click', quitterMd);
+      if (qq('[data-mdsave]')) qq('[data-mdsave]').addEventListener('click', function () {
+        var m = ui.md, texte = q('[data-keep="md"]').value;
+        act(AP.ecrireMd(m.rel, texte, m.mtime), function (r) { m.texte = texte; m.mtime = r.mtime; hooks.toast('Enregistré'); });
+      });
+      each('[data-pub]', function (b) {
+        b.addEventListener('click', function () {
+          var i = b.getAttribute('data-pub'), v = ui.videos[i], champ = function (a) { return q('[' + a + '="' + i + '"]').value; };
+          act(AP.marquerPubliee(v.dossier, { chaine: v.chaine, plateforme: champ('data-pf'), langue: champ('data-lg'), lien: val('lien-' + i), date: champ('data-dt') }),
+            function (r) { clear('lien-' + i); ui.videos = r.videos; o.dirty = true; last.body = ''; hooks.toast('Publication notée'); });
+        });
+      });
+      each('[data-rmpub]', function (b) {
+        b.addEventListener('click', function () {
+          var x = b.getAttribute('data-rmpub').split(':'), v = ui.videos[x[0]];
+          act(AP.retirerPubliee(v.dossier, +x[1]), function (r) { ui.videos = r.videos; o.dirty = true; last.body = ''; });
+        });
+      });
     }
     var seenSub = null, confirme = { aid: '', fin: 0 }; // confirme : relance à confirmer d'un second clic
     return {
@@ -975,7 +1070,7 @@ var OFFICE = (function () {
       },
       agent: function (aid) { setUi({ mode: 'member', sel: MEMBER_OF[aid] }); },
       voit: function (aid) { return ui.mode === 'member' && ui.sel === MEMBER_OF[aid]; },
-      escape: function () { if (ui.mode !== 'team') { setUi({ mode: 'team' }); return true; } return false; }
+      escape: function () { if (ui.mode === 'md') { quitterMd(); return true; } if (ui.mode !== 'team') { setUi({ mode: 'team' }); return true; } return false; }
     };
   }
 

@@ -28,12 +28,11 @@ Rien de ce qui suit « À faire » n'est codé.
 | 1.2.2 | Compteur de Raccord complet, consignes plus économes, pas de mise en veille pendant le travail | ✅ |
 | 1.2.3 | Bobine renvoyée chercher une fois s'il manque des médias (un toutes les 5 s), Raccord part d'un modèle court et ne relit que les passages à corriger | ✅ |
 | 1.2.4 | Coût de chaque vidéo : part estimée de la limite par agent et par vidéo, historique dans `cout.json`, budget par agent avec arrêt et question, montage lancé seulement si la limite restante couvre le budget de Raccord, choix du modèle de Raccord, modèle réel de chaque agent affiché | ✅ |
+| 1.3 | Une chaîne par vidéo : charte commune et charte de chaque chaîne (studio), chaîne choisie sur chaque idée et transmise à chaque agent, « Ma chaîne » et création depuis le modèle, `.md` ouverts et modifiés dans l'appli (productions et sa chaîne seulement), « Vidéos terminées » et « Marquer comme publiée » (`publiee.json`) | ✅ |
 
 **Les budgets de la 1.2.4 sont des plafonds, pas les cibles du §2** : ils sont réglés au-dessus du coût actuel (Raccord : 45 % de la limite et 260 actions), pour arrêter un agent qui s'emballe. On les baissera vers les cibles à chaque version (`BUDGETS` dans `agents/supervisor.js`).
 
-Restent de la feuille de route du 14/12 :
-- l'ouverture et la modification des `.md` dans l'appli (point 11) ;
-- Google Drive (point 13).
+Reste de la feuille de route du 14/12 : Google Drive (point 13).
 
 ## 2. Où en est le coût d'une vidéo
 
@@ -69,12 +68,12 @@ Après la 1.2.1, par agent :
 
 | Version | Thème | Pour quand | Dépôts |
 |---|---|---|---|
-| 1.3 | Une chaîne par membre, marquer comme publiée, modifier les `.md` dans l'appli | Avant fin décembre | planetes, 3cn-studio |
+| ~~1.3~~ | ~~Une chaîne par membre, marquer comme publiée, modifier les `.md` dans l'appli~~ (fait) | | planetes, 3cn-studio |
 | 1.4 | Garde-fous calculés par le code : visibilité, durées, sons | Avant fin décembre | 3cn-studio, planetes |
 | 1.5 | Montage par données et styles de chaîne | Janvier | 3cn-studio, planetes |
 | 1.6 | Google Drive | Après le bilan, ou dès que les disques saturent | planetes, 3cn-studio |
 
-**Avant la 1.3, cette semaine, sans code :**
+**Avant la 1.4, cette semaine, sans code :**
 1. Faire une vidéo avec la 1.2.4 et comparer son `cout.json` aux 49 % du §2.
 2. Refaire le même sujet avec Raccord sur Sonnet (réglage dans son panneau), puis comparer : coût, points relevés par Loupe, votre avis.
 
@@ -84,7 +83,9 @@ Après la 1.2.1, par agent :
 - Les garde-fous viennent avant le montage par données, car celui-ci réutilisera leurs vérifications.
 - Le Drive passe en dernier : c'est le seul chantier qui supprime des fichiers.
 
-### 1.3 : une chaîne par membre (studio et Planètes)
+### 1.3 : une chaîne par membre (studio et Planètes) : fait
+
+> Écart avec le plan ci-dessous : le style actuel (jeux vidéo, ARCA) est resté dans `chaines/crash-test/`, la chaîne qui existait déjà, au lieu d'une nouvelle `chaines/commune/`. Renommer cette chaîne reste possible quand la chaîne de Pierre sera décidée (§7).
 
 **Principe.** Les skills et les règles communes sont partagés. Le style appartient à la chaîne. Chacun ne modifie que le dossier de sa chaîne, donc personne ne dépend du style d'un autre.
 

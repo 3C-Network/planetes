@@ -83,6 +83,22 @@ Plume prend les idées une à une ; chaque dossier passe ensuite d'agent en agen
 **Arrêter** met chacun en pause là où il en est ; **Démarrer** les fait reprendre. Fermer l'appli revient à arrêter :
 à la réouverture, la production attend le signal. Une validation ou une réponse donnée pendant l'arrêt part au démarrage.
 
+**Chaînes** : chaque idée part vers une chaîne (liste **Chaîne**, au-dessus de l'idée). Les chaînes sont les dossiers
+`chaines/<chaîne>/charte.md` du studio : thème, ton et style de la chaîne, qui s'ajoutent aux règles communes de `CHARTE.md`.
+Chaque agent reçoit la chaîne de la vidéo et lit les deux chartes ; elle est notée dans l'en-tête de `script.md` et dans `cout.json`.
+**Ma chaîne** (tableau de bord) : celle proposée sur chaque idée, et la seule charte modifiable dans l'appli. « Créer depuis
+le modèle » ouvre une chaîne à partir de `chaines/_modele/charte.md`. Les règles communes, les skills et les chartes des autres
+sont en lecture seule : ils se modifient par une demande de fusion sur GitHub (studio), relue par un autre membre. Une nouvelle
+chaîne reste sur votre PC tant que son dossier n'est pas envoyé sur GitHub.
+
+**Fichiers `.md`** : un clic sur un `.md` (étagère des validations, vidéos terminées, chartes) l'ouvre dans l'appli. On modifie
+ceux des productions et la charte de sa chaîne. Si un agent a modifié le fichier entre-temps, l'enregistrement est refusé :
+rouvrez-le, puis refaites vos changements. Les autres fichiers (vidéos, JSON) s'ouvrent toujours avec Windows.
+
+**Vidéos terminées** (tableau de bord) : les vidéos dont Buzz a écrit le kit de publication, les plus récentes d'abord.
+**Marquer comme publiée** note la plateforme, la langue, le lien et la date de chaque mise en ligne, avec la chaîne, dans
+`publiee.json` du dossier de la production : c'est ce que le bilan comparera.
+
 **Mise en veille** : le PC ne s'endort pas tout seul tant qu'un agent travaille ou qu'une vidéo se calcule (sur batterie,
 l'écran reste aussi allumé). Quand plus rien ne tourne, il retrouve ses réglages. Fermer le capot l'endort toujours.
 

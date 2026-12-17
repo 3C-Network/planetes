@@ -16,6 +16,8 @@ if (scenario.agents) {
   fs.mkdirSync(path.join(studio, '.claude', 'skills', 'script'), { recursive: true });
   fs.writeFileSync(path.join(studio, 'AGENTS.md'), '# capture');
   fs.writeFileSync(path.join(studio, '.claude', 'skills', 'script', 'SKILL.md'), '# capture');
+  // "fichiers" : { "chemin/dans/le/studio": "contenu" }, par exemple des chartes ou une vidéo terminée.
+  for (const [f, texte] of Object.entries(scenario.fichiers || {})) { fs.mkdirSync(path.dirname(path.join(studio, f)), { recursive: true }); fs.writeFileSync(path.join(studio, f), texte); }
   app.setPath('userData', tmp);
   // "etat" : ce que le superviseur retrouve au lancement en plus (par exemple un etalon, pour voir les parts de la limite).
   fs.writeFileSync(path.join(tmp, 'agents.json'), JSON.stringify(Object.assign({ reglages: { studioDir: studio, owner: 'Pierre' }, idees: scenario.idees || [] }, scenario.etat)));

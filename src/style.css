@@ -362,6 +362,10 @@ details.acts[open] > summary { color: var(--soft); }
 .ideas .x { all: unset; cursor: pointer; width: 22px; height: 22px; border-radius: 6px; text-align: center; font-size: 17px; line-height: 21px; color: var(--muted); }
 .ideas .x:hover { background: #3a1830; color: #ffb4b4; }
 .ideas .x:focus-visible { outline: 2px solid var(--yellow); }
+.ideas .ich { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: #241c52; color: var(--soft); font: 800 11px var(--f-ui); font-style: normal; }
+.pubs li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pubs em { color: var(--muted); font-size: 12px; font-style: normal; }
+textarea.field.mdtxt { max-height: none; min-height: 62vh; font: 500 13px/1.5 ui-monospace, Consolas, monospace; }
 .fl { font-size: 12px; font-weight: 800; color: var(--muted); }
 .field { box-sizing: border-box; width: 100%; padding: 10px 12px; border-radius: 10px; border: 3px solid var(--line); background: #0f0c26; color: var(--ink); font: 600 14px/1.4 var(--f-ui); resize: none; }
 .field.court { font-size: 13px; padding: 8px 12px; }
