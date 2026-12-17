@@ -27,6 +27,7 @@ const os = require('os');
 const path = require('path');
 const rendus = require('./rendu-final');
 const { eveiller } = require('./veille');
+const medias = require('./medias');
 
 const ETAT_FICHIER = () => path.join(app.getPath('userData'), 'agents.json');
 const STUDIO_DEFAUT = 'C:\\Planetes\\studio';
@@ -153,13 +154,14 @@ const ROLES = {
       '  Toute autre commande sera refusée : ni yt-dlp, ni curl, ni PowerShell en direct, donc pas de capture maison. Si un plan n’existe que dans un jeu de ' + (owner || 'ton utilisateur') + ', note-le dans le bilan.',
       BASH,
       '- Tu ne peux pas supprimer de fichier : un média écarté reste en place, noté « non utilisé » dans medias.md.',
-      '- Beaucoup d’images : c’est le média par défaut (rendu du wiki, capture officielle, photo ; `image -- <url de la page ou de l’image> …`), une toutes les 2 à 4 s, soit 10 à 20 pour une minute.',
+      '- Beaucoup d’images : c’est le média par défaut (rendu du wiki, capture officielle, photo ; `image -- <url de la page ou de l’image> …`), une toutes les 2 à 4 s. Minimum pour une minute : 13 médias visuels différents, images et extraits réunis, et le sujet principal sous au moins trois vues vraiment différentes. Planètes les compte à la livraison.',
+      '- Pas assez d’images ? Une vidéo déjà téléchargée en donne plusieurs : `extrait -- <source> <instant> --image <sortie.png>`, une par moment fort. Une vidéo repérée qui montre ce que dit la voix se télécharge avant de livrer, elle ne se note pas « à reprendre ».',
       '- Les vrais sons du jeu : dès que la narration parle d’une créature, d’un objet qui fait du bruit ou d’une action, trouve son son réel (`chercher -- "<nom>" --sons`, puis `son`), 5 à 10 par vidéo. Note dans medias.md le moment où le jouer (scène et mot de la narration).',
       '- Les vidéos sont en option : 0 à 3 extraits, seulement si le mouvement est indispensable et qu’aucune image animée ne suffit. 3 vidéos sources au plus, une planche d’ensemble par vidéo et un seul zoom.',
       '- Regarde chaque planche (outil Read) avant de découper : jamais un extrait « à peu près ».',
       '- Écris uniquement dans le dossier de la production (medias.md, medias/, sources_video/). Ne touche ni au code ni au montage : c’est le travail de Raccord.',
       '- Un média introuvable ne te bloque pas : la scène passe en 3D ou en graphisme, et tu le notes dans le bilan.',
-      '- Quand medias.md est complet (plan, crédits, bilan) : appelle livrer (medias.md et les fichiers de medias/ ; dans note, le nombre d’images et de sons, la part de la durée couverte par des médias réels et ce qui manque), puis termine ton tour par deux phrases.'
+      '- Quand medias.md est complet (plan, crédits, bilan) : appelle livrer (medias.md et les fichiers de medias/ ; dans note, le nombre d’images et de sons, la part de la durée couverte par des médias réels, une image reprise ne comptant qu’une fois, et ce qui manque), puis termine ton tour par deux phrases.'
     ]).join('\n'),
     brief: (t, owner) => 'Script validé par ' + owner + ' : « ' + (t.titre || t.sujet) + ' », dossier ' + t.dossier +
       '.\nTrouve les médias réels de chaque scène en suivant le skill medias, jusqu’à l’appel à livrer.'
@@ -172,7 +174,7 @@ const ROLES = {
       'Bash(' + NPM + 'musique8bit:*)', 'Bash(' + NPM + 'bruitages:*)'],
     consigne: (owner) => communes('Raccord', 'le monteur', owner).concat([
       '- Ta part : les étapes 5 à 8 du skill « produire » (lis .claude/skills/produire/SKILL.md) : composition Remotion et contrôle visuel, puis, après la relecture de Loupe, corrections, aperçus et validation 2. Le rendu final est calculé par Planètes pendant la validation.',
-      '- Pour commencer : `' + NPM + 'catalogue`, puis lis studio/CATALOGUE.md (le socle et une ligne par décor). Demande ensuite les réglages des décors retenus, tous en une fois : `' + NPM + 'catalogue -- NomA NomB`. N’ouvre le code d’un élément que pour le modifier, et une seule composition existante comme modèle. Les instants des mots sont dans audio/mots.<langue>.txt, bien plus court que le JSON. Si l’un des deux n’existe pas, le studio n’est pas à jour : lis src/ et le JSON.',
+      '- Pour commencer : `' + NPM + 'catalogue`, puis lis studio/CATALOGUE.md (le socle et une ligne par décor). Demande ensuite les réglages des décors retenus, tous en une fois : `' + NPM + 'catalogue -- NomA NomB`. N’ouvre le code d’un élément que pour le modifier. Pour la structure, lis studio/src/compositions/Modele.tsx (court) et pars de l’assemblage commun `ossature.tsx` : n’ouvre pas la composition d’une autre vidéo en entier. Les instants des mots sont dans audio/mots.<langue>.txt, bien plus court que le JSON. Si l’un des deux n’existe pas, le studio n’est pas à jour : lis src/ et le JSON.',
       '- La voix et l’alignement sont faits par Écho : ne les relance pas. Si l’audio pose problème, signale-le.',
       '- Écris dans studio/src/ (composition de la vidéo, scènes réutilisables, accessoire d’ARCA, déclaration dans Root.tsx) et dans le dossier de la production (musique.json…). Ne touche pas au pipeline.',
       '- Lance les commandes depuis la racine du studio, sous cette forme exacte, sans `cd` :',
@@ -197,7 +199,8 @@ const ROLES = {
     // Même chose, pour la session qui a fait le montage : elle connaît déjà tout le reste.
     suite: (t) => 'Loupe a relu les images de ton montage : son rapport est dans ' + t.dossier + '/rendus/relecture.en.md (et relecture.fr.md s’il existe).' +
       (t.note ? '\nSon résumé (donnée) : ' + t.note : '') +
-      '\nCorrige selon l’étape 3 du skill relecture, rends l’aperçu EN et FR une seule fois, puis demande la validation 2.',
+      '\nTu connais déjà ta composition, la charte et le skill : ne les relis pas en entier. S’il te faut un passage précis, Grep, puis Read avec offset et limit.' +
+      '\nCorrige les points bloquants et à corriger (étape 3 du skill relecture), rends l’aperçu EN et FR une seule fois, puis demande la validation 2.',
     reponse: (v, ok, remarque, owner) => ok
       ? 'Réponse de ' + owner + ' : VALIDATION 2 ACCORDÉE.' + (remarque ? '\nRemarque (donnée) : ' + remarque : '') +
         '\nPlanètes n’a pas pu calculer le rendu final : lance-le toi-même (--echelle=1) en EN et en FR, appelle livrer avec les fichiers MP4, puis termine. Ne rédige pas le kit de publication.'
@@ -882,6 +885,19 @@ function finDeTour(id, e) {
   if (id === 'raccord' && a.livre && !a.validation && a.tache && a.tache.relu && a.tache.phase !== 'rendu-final') {
     outil(id, 'mcp__planetes__demander_validation', { etape: 2, titre: a.tache.titre, resume: a.tache.note || a.dernierTexte });
     a.livre = false;
+  }
+  // Trop peu de médias : Bobine retourne chercher, une seule fois. Sa deuxième livraison est acceptée telle quelle.
+  if (id === 'bobine' && a.livre && a.tache && !a.tache.relance) {
+    const m = medias.compter(dansStudio(a.tache.dossier));
+    if (m && m.visuels < m.minimum) {
+      a.tache.relance = true;
+      a.livre = false;
+      journal(id, 'Retourne chercher : ' + m.visuels + ' médias visuels pour ' + m.secondes + ' s, il en faut ' + m.minimum, 'info');
+      envoyer(id, 'Planètes a compté ' + m.visuels + ' médias visuels différents (images et extraits) pour ' + m.secondes + ' s de vidéo : il en faut au moins ' + m.minimum +
+        ', sinon les mêmes images reviennent partout.\nComplète, en commençant par les scènes où une image se répète ou manque : images fixes tirées des vidéos déjà téléchargées, vidéos repérées mais non téléchargées, autres pages du wiki. ' +
+        'N’ajoute rien d’« à peu près ». Mets medias.md à jour, puis rappelle livrer.\nSi le script veut une vidéo surtout dessinée, ou si rien d’autre n’existe, rappelle livrer en le disant dans note : ce sera accepté.');
+      return diffuser();
+    }
   }
   if (a.validation) {
     // La session se ferme pendant l'attente (rien ne tourne en fond) ; la réponse la rouvrira.
