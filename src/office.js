@@ -814,6 +814,16 @@ var OFFICE = (function () {
     function chargerVideos() { if (AP) act(AP.terminees(), function (r) { if (ui.mode === 'pub') { ui.videos = r.videos; o.dirty = true; last.body = ''; } }); }
     function aujourdhui() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
     function boutonsVideo(l) { return (l || []).map(function (r) { return '<button class="file filebtn" data-open="' + esc(r.chemin) + '" title="Ouvrir la vidéo finale">▶ Vidéo ' + esc(r.langue.toUpperCase()) + '</button>'; }).join(''); }
+    // Coût d'une version : un résumé, et le détail par agent en un clic.
+    function part(x) { return x.limite ? (x.limite < 0.01 ? '< 1' : Math.round(x.limite * 100)) + ' %' : '—'; }
+    function vueCout(c, cle, titre) {
+      if (!c) return '<div class="hint">' + titre + ' non mesuré.</div>';
+      var t = c.total, ligne = function (nom, m, x) { return '<tr><th scope="row">' + esc(nom) + (m ? '<small>' + esc(m) + '</small>' : '') + '</th><td>' + part(x) + '</td><td>' + AGENTS.nb(x.neufs) + '</td><td>' + x.actions + '</td><td>' + AGENTS.duree(x.ms) + '</td></tr>'; };
+      return '<details class="dire" data-open="' + esc(cle) + '"><summary>' + titre + ' : ' + (t.limite ? '≈ ' + part(t) + ' de la limite · ' : '') + AGENTS.nb(t.neufs) + ' tokens</summary>' +
+        '<table class="cout"><thead><tr><th scope="col">Agent</th><th scope="col">Limite</th><th scope="col">Tokens</th><th scope="col">Actions</th><th scope="col">Durée</th></tr></thead><tbody>' +
+        c.agents.map(function (a) { return ligne(a.nom, AGENTS.modele(a.modele), a); }).join('') + '</tbody><tfoot>' + ligne('Total', '', t) + '</tfoot></table>' +
+        '<div class="hint">Limite : part estimée de la limite de 5 heures. Votre propre usage de Claude pendant la production peut y être compté.</div></details>';
+    }
     // Retravailler une vidéo finie : retoucher le montage (Raccord) ou repartir du script (Plume).
     function vueReprise(v, i) {
       var anc = v.anciennes || [], fini = (v.rendus || []).length > 0, h = '';
@@ -826,7 +836,7 @@ var OFFICE = (function () {
           (v.publiee.length ? ' Pour republier, passez l’ancienne en privé plutôt que de la supprimer : ses chiffres restent.' : '') + '</div></details>';
       return h + anc.map(function (a) {
         var d = v.dossier + '/versions/v' + a.version;
-        return '<div class="files anc"><span class="hint">Version ' + a.version + '</span>' + boutonsVideo(a.rendus) + boutonMd(d + '/script.md') + boutonMd(d + '/publication.md') + '</div>';
+        return '<div class="files anc"><span class="hint">Version ' + a.version + '</span>' + boutonsVideo(a.rendus) + boutonMd(d + '/script.md') + boutonMd(d + '/publication.md') + '</div>' + vueCout(a.cout, 'cout-' + d, 'Coût de la version ' + a.version);
       }).join('');
     }
     function vueVideos() {
@@ -839,6 +849,7 @@ var OFFICE = (function () {
           '<div class="files">' + boutonsVideo(v.rendus) +
             '<button class="file filebtn" data-open="' + esc(v.dossier) + '" title="Ouvrir dans l’explorateur de fichiers">Ouvrir le dossier</button></div>' +
           ((v.rendus || []).length || (v.anciennes || []).length ? '' : '<div class="hint">Aucune vidéo finale dans ce dossier.</div>') +
+          (v.enCours && !v.cout ? '' : vueCout(v.cout, 'cout-' + v.dossier, v.enCours ? 'Coût jusqu’ici' : v.version > 1 ? 'Coût de la version ' + v.version : 'Coût')) +
           (v.publiee.length ? '<ul class="ideas pubs">' + v.publiee.map(function (p, n) { return '<li><span>' + esc(p.plateforme + ' · ' + p.langue + ' · ' + p.date + (v.version > 1 ? ' · version ' + (p.version || 1) : '')) + '<br><em>' + esc(p.lien) + '</em></span><button class="x" data-rmpub="' + i + ':' + n + '" aria-label="Retirer cette publication">×</button></li>'; }).join('') + '</ul>'
             : '<div class="hint">Pas encore marquée comme publiée.</div>') + vueReprise(v, i) +
           '<details class="dire" data-open="pub-' + esc(v.dossier) + '"><summary>Marquer comme publiée</summary>' +

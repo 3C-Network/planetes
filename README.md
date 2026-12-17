@@ -100,6 +100,9 @@ rouvrez-le, puis refaites vos changements. Les autres fichiers (vidéos, JSON) s
 **Marquer comme publiée** note la plateforme, la langue, le lien et la date de chaque mise en ligne, avec la chaîne, dans
 `publiee.json` du dossier de la production : c'est ce que le bilan comparera.
 
+**Coût** (dans Vidéos terminées) : la part estimée de la limite de 5 heures et les tokens de chaque vidéo, avec le détail par agent
+(modèle, actions, durée) en un clic, version par version. Il vient de `cout.json` ; les vidéos d'avant la 1.2.3 n'en ont pas.
+
 **Retravailler une vidéo finie** (dans Vidéos terminées) : écrivez ce qu'il faut changer, puis choisissez.
 **Retoucher le montage** : Raccord corrige sans toucher au script ni à la voix, puis aperçu à valider, rendu final et nouveau kit.
 **Repartir du script** : Plume le réécrit et toute la chaîne suit, avec les médias déjà trouvés. L'ancienne version (script, kit,

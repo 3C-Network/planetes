@@ -1111,7 +1111,7 @@ function finDeTour(id, e) {
     if (a.tache) { a.tache.finiA = Date.now(); a.tache.etat = a.livre ? 'valide' : 'termine'; }
     if (!a.livre && a.dernierTexte) journal(id, a.dernierTexte, 'info');
     if (id === 'buzz' && a.livre && cout) journal(id, 'Coût de la vidéo : ' + Math.round(cout.total.neufs / 1000) + ' k tokens, ' + cout.total.actions + ' actions' +
-      (cout.total.limite ? ', environ ' + pourcent(cout.total.limite) + ' de la limite de 5 heures' : '') + ' (détail par agent dans cout.json)', 'info');
+      (cout.total.limite ? ', environ ' + pourcent(cout.total.limite) + ' de la limite de 5 heures' : '') + ' (détail par agent dans Vidéos terminées)', 'info');
     terminerProcessus(id); // le tour est fini et rien n'attend : la session se ferme, elle reste reprenable.
     if (a.livre) transmettre(id);
     if (!suivantEnFile(id) && id === 'plume') pousserIdees();
@@ -1366,6 +1366,13 @@ function garderMontage(dossier) {
 function rattraperMontages() {
   for (const v of terminees().videos) if (!v.enCours && v.rendus.length && !fs.existsSync(path.join(dansStudio(v.dossier), 'montage'))) garderMontage(v.dossier);
 }
+// Le coût gardé dans un dossier, dans l'ordre de la chaîne ; null s'il n'a pas été mesuré (vidéos d'avant la 1.2.3).
+function coutDe(abs) {
+  const c = lireJson(path.join(abs, 'cout.json')), ag = (c && c.agents) || {};
+  const mesure = (x) => ({ neufs: Number(x.neufs) || 0, actions: Number(x.actions) || 0, ms: Number(x.ms) || 0, limite: Number(x.limite) || 0 });
+  const liste = ORDRE.filter((id) => ag[id]).map((id) => Object.assign({ nom: ROLES[id].nom, modele: String(ag[id].modele || '') }, mesure(ag[id])));
+  return liste.length && c.total ? { total: mesure(c.total), agents: liste } : null;
+}
 function terminees() {
   const racine = reglages.studioDir && path.join(reglages.studioDir, 'productions');
   let noms = [];
@@ -1373,8 +1380,8 @@ function terminees() {
   // Les dossiers commencent par leur date : les plus récents d'abord.
   return { ok: true, videos: noms.sort().reverse().slice(0, 30).map((n) => {
     const abs = path.join(racine, n), cout = lireJson(path.join(abs, 'cout.json')) || {};
-    return { dossier: 'productions/' + n, titre: cout.titre || n, chaine: cout.chaine || chaineDuScript(abs), publiee: lireJson(path.join(abs, 'publiee.json')) || [], rendus: finaux(abs, 'productions/' + n),
-      version: versions.courante(abs), anciennes: versions.anciennes(abs).map((x) => ({ version: x.version, rendus: x.rendus.map((r) => ({ langue: r.langue, chemin: 'productions/' + n + '/' + r.chemin })) })), enCours: enChantier('productions/' + n) };
+    return { dossier: 'productions/' + n, titre: cout.titre || n, chaine: cout.chaine || chaineDuScript(abs), publiee: lireJson(path.join(abs, 'publiee.json')) || [], rendus: finaux(abs, 'productions/' + n), cout: coutDe(abs),
+      version: versions.courante(abs), anciennes: versions.anciennes(abs).map((x) => ({ version: x.version, cout: coutDe(path.join(abs, 'versions', 'v' + x.version)), rendus: x.rendus.map((r) => ({ langue: r.langue, chemin: 'productions/' + n + '/' + r.chemin })) })), enCours: enChantier('productions/' + n) };
   }) };
 }
 const PLATEFORMES = ['TikTok', 'YouTube Shorts', 'Instagram'];

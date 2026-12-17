@@ -211,7 +211,7 @@ const attendre = async (quoi, f, ms = 15000) => {
   assert.deepStrictEqual([e.chaines, e.reglages.chaine], [['carnet', 'crash-test'], 'carnet'], 'ma nouvelle chaîne');
   md = await ipc('agents-lire-md', 'chaines/carnet/charte.md');
   assert.ok(md.ok && md.modifiable && md.texte === '# _modele', 'copiée du modèle, et modifiable');
-  assert.ok(e.agents.buzz.journal.some((l) => /^Coût de la vidéo : \d+ k tokens, \d+ actions \(détail par agent dans cout\.json\)$/.test(l.texte)), 'bilan de Buzz');
+  assert.ok(e.agents.buzz.journal.some((l) => /^Coût de la vidéo : \d+ k tokens, \d+ actions \(détail par agent dans Vidéos terminées\)$/.test(l.texte)), 'bilan de Buzz');
   // Poids : 2 + 1,25 × 898 + 0,1 × 5000 + 5 × 100 = 2124,5 par réponse de Sonnet, 5/3 de plus pour Opus.
   const rac = e.agents.raccord.tache.mesure;
   assert.ok(Math.abs(rac.poids - rac.neufs / 1000 * 2124.5 * 5 / 3) < 1e-6, 'poids d’Opus : ' + rac.poids);

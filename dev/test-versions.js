@@ -8,7 +8,7 @@ ecrire(path.join(studio, 'AGENTS.md'), '#'); ecrire(path.join(studio, '.claude/s
 ecrire(path.join(src, 'Root.tsx'), "import {autre, MaVideo} from './compositions/MaVideo';\n<Composition id=\"MaVideo\" component={MaVideo} />");
 ecrire(path.join(src, 'compositions/MaVideo.tsx'), "import {Decor} from '../scenes/Decor'; // code v1"); ecrire(path.join(src, 'scenes/Decor.tsx'), "import React from 'react';"); ecrire(path.join(src, 'scenes/Autre.tsx'), '');
 for (const [f, t] of Object.entries({ 'script.md': 'script v1', 'sources.md': 's', 'publication.md': 'kit v1', 'medias.md': 'm', 'narration.en.json': '{}', 'narration.fr.json': '{}', 'motscles.json': '{}', 'audio/voix.en.wav': 'voix v1', 'medias/images/a.png': 'x',
-  'rendus/MaVideo.en.mp4': 'en v1', 'rendus/MaVideo.fr.mp4': 'fr v1', 'rendus/MaVideo.en.apercu.mp4': 'a', 'rendus/controle/x.png': 'x', 'cout.json': JSON.stringify({ titre: 'Ma vidéo', chaine: 'crash-test', agents: { plume: { neufs: 5 } } }) })) ecrire(path.join(abs, f), t);
+  'rendus/MaVideo.en.mp4': 'en v1', 'rendus/MaVideo.fr.mp4': 'fr v1', 'rendus/MaVideo.en.apercu.mp4': 'a', 'rendus/controle/x.png': 'x', 'cout.json': JSON.stringify({ titre: 'Ma vidéo', chaine: 'crash-test', total: { neufs: 5, limite: 0.1 }, agents: { plume: { neufs: 5, limite: 0.1, modele: 'claude-sonnet-5-5' } } }) })) ecrire(path.join(abs, f), t);
 ecrire(path.join(tmp, 'agents.json'), JSON.stringify({ reglages: { studioDir: studio, owner: 'T' }, agents: {} }));
 
 // Faux claude : chaque agent fait sa part dès son premier message, sauf s'il est dans `muets`.
@@ -47,6 +47,7 @@ const statut = async (id) => (await etat()).agents[id].statut, dernier = (qui) =
 (async () => {
   await ipc('agents-verifier'); await ipc('agents-production', true);
   let v = await video(); assert.deepStrictEqual([v.version, v.anciennes, v.enCours], [1, [], false]);
+  assert.deepStrictEqual(v.cout, { total: { neufs: 5, actions: 0, ms: 0, limite: 0.1 }, agents: [{ nom: 'Plume', modele: 'claude-sonnet-5-5', neufs: 5, actions: 0, ms: 0, limite: 0.1 }] });
   // Refus : sans remarque, hors des productions, une ancienne version.
   for (const x of [[D, 'montage', ' '], ['productions/../x', 'montage', 'r'], ['productions/absent', 'script', 'r'], [D, 'autre', 'r']]) assert.ok(!(await ipc('agents-retravailler', ...x)).ok);
 
@@ -66,6 +67,7 @@ const statut = async (id) => (await etat()).agents[id].statut, dernier = (qui) =
   v = await video(); assert.deepStrictEqual([v.enCours, v.rendus.length, v.titre], [false, 2, 'Ma vidéo']);
   assert.strictEqual(lire(path.join(abs, 'rendus/MaVideo.en.mp4')), 'en v2'); assert.strictEqual(lire(path.join(abs, 'versions/v1/rendus/MaVideo.en.mp4')), 'en v1'); assert.strictEqual(lire(path.join(abs, 'versions/v1/publication.md')), 'kit v1');
   assert.strictEqual(lire(path.join(abs, 'montage/compositions/MaVideo.tsx')), '// code v2');
+  assert.deepStrictEqual([v.cout.agents.map((x) => x.nom), v.anciennes[0].cout.agents.map((x) => x.nom)], [['Raccord', 'Buzz'], ['Plume']], 'un coût par version');
   const c1 = JSON.parse(lire(path.join(abs, 'versions/v1/cout.json'))), c2 = JSON.parse(lire(path.join(abs, 'cout.json'))); assert.ok(c1.agents.plume && !c2.agents.plume && c2.agents.raccord && c2.version === 2);
   r = await ipc('agents-publiee', D, { plateforme: 'TikTok', langue: 'FR', lien: 'https://exemple.fr/v', date: '2026-12-17' }); assert.strictEqual(r.videos[0].publiee[0].version, 2);
 
