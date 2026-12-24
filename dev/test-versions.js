@@ -1,13 +1,15 @@
 // Teste « Retravailler cette vidéo » : ancienne version rangée, retouche du montage, nouveau script, abandon, retour.
 // Electron et les programmes sont simulés ici même : ni Claude ni le studio ne sont lancés. Usage : node dev/test-versions.js
 // Tout est joué deux fois : vidéo inscrite dans Root.tsx, puis (« nouveau ») rangée dans son propre dossier.
+// Enfin (« sans-voix »), une idée d'une chaîne sans voix, du script au kit : ni Écho ni Bobine.
 'use strict';
 const Module = require('module'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), { EventEmitter } = require('events'), { PassThrough } = require('stream');
 const P = path.join(__dirname, '..') + path.sep, tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'versions-')), studio = path.join(tmp, 'studio'), D = 'productions/2026-12-13_test', abs = path.join(studio, D), src = path.join(studio, 'studio/src');
-const { spawnSync } = require('child_process'), nouveau = process.argv[2] === 'nouveau', C = nouveau ? 'compositions/2026-12-13_test/MaVideo.tsx' : 'compositions/MaVideo.tsx';
+const { spawnSync } = require('child_process'), sans = process.argv[2] === 'sans-voix', nouveau = sans || process.argv[2] === 'nouveau', C = nouveau ? 'compositions/2026-12-13_test/MaVideo.tsx' : 'compositions/MaVideo.tsx';
 const code = (n) => (nouveau ? "import {Decor} from '../../scenes/Decor';\nexport const composition = (\n\t<Composition id=\"MaVideo\" component={MaVideo} />);" : "import {Decor} from '../scenes/Decor';") + ' // code ' + n;
 const ecrire = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, lire = (f) => fs.readFileSync(f, 'utf8'), ici = (f) => fs.existsSync(path.join(abs, f));
-ecrire(path.join(studio, 'AGENTS.md'), '#'); ecrire(path.join(studio, 'studio/package.json'), JSON.stringify({ scripts: nouveau ? { rythme: 'x' } : {} })); ecrire(path.join(studio, '.claude/skills/script/SKILL.md'), '#'); ecrire(path.join(studio, 'chaines/crash-test/charte.md'), '#');
+ecrire(path.join(studio, 'AGENTS.md'), '#'); ecrire(path.join(studio, 'studio/package.json'), JSON.stringify({ scripts: nouveau ? { rythme: 'x' } : {} })); ecrire(path.join(studio, '.claude/skills/script/SKILL.md'), '#'); ecrire(path.join(studio, 'chaines/crash-test/charte.md'), '# C\n\n## Voix\n\n- Chaîne **sans voix** : l’écrire par la ligne `> Production : **sans voix**.`\n> Production : **sans voix**.\n');
+ecrire(path.join(studio, 'chaines/muette/charte.md'), '# Charte de la chaîne « Muette »\r\n\r\n> Production : **sans voix**.\r\n\r\n## Thème\r\n');
 ecrire(path.join(src, 'Root.tsx'), nouveau ? "const videos = require.context('./compositions', true, /x/);" : "import {autre, MaVideo} from './compositions/MaVideo';\n<Composition id=\"MaVideo\" component={MaVideo} />");
 ecrire(path.join(src, C), code('v1')); if (nouveau) ecrire(path.join(src, 'compositions/2026-12-13_test/reglages.json'), '{}'); ecrire(path.join(src, 'scenes/Decor.tsx'), "import React from 'react';"); ecrire(path.join(src, 'scenes/Autre.tsx'), '');
 for (const [f, t] of Object.entries({ 'script.md': 'script v1', 'sources.md': 's', 'publication.md': 'kit v1', 'medias.md': 'm', 'narration.en.json': '{}', 'narration.fr.json': '{}', 'motscles.json': '{}', 'audio/voix.en.wav': 'voix v1', 'medias/images/a.png': 'x',
@@ -31,7 +33,7 @@ const spawn = (exe, args) => {
     if (muets.has(qui)) return;
     const outil = (n, input) => out({ type: 'assistant', message: { id: 'm' + recus.length + n, model: 'claude-sonnet-5-5', usage: { output_tokens: 10 }, content: [{ type: 'tool_use', id: 'o' + recus.length + n, name: 'mcp__planetes__' + n, input }] } });
     const accord = /ACCORDÉE/.test(t);
-    if (qui === 'Plume' && !accord) { ecrire(path.join(abs, 'script.md'), 'script v2'); outil('demander_validation', { etape: 1, dossier: D, titre: 'Ma vidéo' }); }
+    if (qui === 'Plume' && !accord) { ecrire(path.join(abs, 'script.md'), sans ? '# Titre\n\n- **Chaîne :** muette\n' : 'script v2'); outil('demander_validation', { etape: 1, dossier: D, titre: 'Ma vidéo' }); }
     else if (qui === 'Raccord' && /une seule fois/.test(t)) { for (const x of ['en', 'fr']) ecrire(path.join(abs, 'rendus/MaVideo.' + x + '.apercu.mp4'), 'a2'); outil('demander_validation', { etape: 2, dossier: D, titre: 'Ma vidéo' }); }
     else { if (qui === 'Écho') ecrire(path.join(abs, 'audio/voix.en.wav'), 'voix v2'); if (qui === 'Buzz') ecrire(path.join(abs, 'publication.md'), 'kit v2'); outil('livrer', { fichiers: [], note: 'n' }); }
     out({ type: 'result', subtype: 'success', is_error: false, session_id: 's' + p.pid });
@@ -49,6 +51,31 @@ const statut = async (id) => (await etat()).agents[id].statut, dernier = (qui) =
 
 (async () => {
   await ipc('agents-verifier'); await ipc('agents-production', true);
+  if (sans) {
+    // Idée sans chaîne choisie : Plume la note dans script.md, Planètes l'y lit.
+    fs.rmSync(abs, { recursive: true }); muets.add('Loupe');
+    assert.ok((await ipc('agents-idee', 'Une idée', 'T', '')).ok);
+    await attendre(async () => (await statut('plume')) === 'attente', 'validation 1');
+    await ipc('agents-valider', 'plume', 'ok', '');
+    await attendre(async () => (await statut('loupe')) === 'travail', 'relecture');
+    const b = dernier('Raccord'); assert.ok(/chaîne est sans voix/.test(b) && /voix=\{false\}/.test(b) && !/Bobine de|medias\.md\./.test(b), b);
+    let e = await etat(); assert.deepStrictEqual(e.jonctions, {}); assert.ok(e.agents.loupe.tache.sansVoix && /chaîne sans voix/.test(dernier('Loupe')));
+    assert.strictEqual(e.agents.raccord.tache.cumul.neufs, e.agents.plume.tache.mesure.neufs, 'le compte de Plume suit');
+    await ipc('agents-production', false); muets.clear(); await ipc('agents-production', true); // arrêt au milieu : la suite ne change pas
+    await attendre(async () => (await statut('raccord')) === 'attente', 'validation 2'); ecrire(path.join(src, C), code('v1'));
+    await ipc('agents-valider', 'raccord', 'ok', '');
+    await attendre(async () => ici('publication.md') && (await statut('buzz')) === 'libre', 'kit');
+    assert.deepStrictEqual([...new Set(recus.map((x) => x.qui))], ['Plume', 'Raccord', 'Loupe', 'Buzz'], 'ni Écho ni Bobine');
+    assert.deepStrictEqual((await video()).rendus.length, 2);
+    // Retouche, puis idée confiée avec sa chaîne : Plume est prévenue.
+    const r = await ipc('agents-retravailler', D, 'montage', 'Plus vif'); assert.ok(r.ok, r.erreur);
+    await attendre(async () => (await statut('raccord')) === 'attente', 'retouche'); assert.ok(/Le script ne change pas/.test(dernier('Raccord')) && !/horodatages/.test(dernier('Raccord')));
+    muets.add('Plume'); assert.ok((await ipc('agents-idee', 'Autre', 'T', 'muette')).ok);
+    await attendre(async () => (await statut('plume')) === 'travail' && /Autre/.test(dernier('Plume')), 'Plume'); assert.ok(/chaîne sans voix/.test(dernier('Plume')));
+    console.log('Versions (chaîne sans voix) : tous les tests passent.');
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (x) { /* nettoyé plus tard */ }
+    process.exit(0);
+  }
   let v = await video(); assert.deepStrictEqual([v.version, v.anciennes, v.enCours], [1, [], false]);
   assert.deepStrictEqual(v.cout, { total: { neufs: 5, actions: 0, ms: 0, limite: 0.1 }, agents: [{ nom: 'Plume', modele: 'claude-sonnet-5-5', neufs: 5, actions: 0, ms: 0, limite: 0.1 }] });
   // Refus : sans remarque, hors des productions, une ancienne version.
@@ -118,5 +145,5 @@ const statut = async (id) => (await etat()).agents[id].statut, dernier = (qui) =
   assert.ok((await ipc('agents-retravailler', D, 'script', 'x')).ok);
   console.log('Versions (' + (nouveau ? 'un dossier par vidéo' : 'Root.tsx') + ') : tous les tests passent.');
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* nettoyé plus tard */ }
-  process.exit(nouveau ? 0 : spawnSync(process.execPath, [__filename, 'nouveau'], { stdio: 'inherit' }).status);
+  process.exit(spawnSync(process.execPath, [__filename, nouveau ? 'sans-voix' : 'nouveau'], { stdio: 'inherit' }).status);
 })().catch((e) => { console.error('ÉCHEC : ' + e.stack); process.exit(1); });

@@ -49,6 +49,8 @@ var OFFICE = (function () {
     montage: 'Raccord monte la vidéo', 'att-relecture': 'Montage prêt · attend Loupe', relecture: 'Loupe relit le montage', 'att-corrections': 'Relu · attend Raccord', corrections: 'Raccord applique la relecture', review2: 'Aperçu à valider', 'att-buzz': 'Vidéo finale · attend Buzz', publication: 'Buzz prépare le kit de publication', route: 'Transporté par un bibliothécaire', coffre: 'Envoyée au coffre vidéo' };
   var STEPS = ['Script', 'Validation 1', 'Voix', 'Médias', 'Montage', 'Relecture', 'Validation 2', 'Rendu final', 'Kit', 'Coffre'];
   var STEP_OF = { script: 0, review1: 1, valide: 2, voix: 2, 'att-bobine': 3, medias: 3, 'att-raccord': 4, montage: 4, 'att-relecture': 5, relecture: 5, 'att-corrections': 5, corrections: 5, review2: 6, 'att-buzz': 8, publication: 8, coffre: 9 };
+  // Chaîne sans voix : ni Écho ni Bobine, le script validé va directement chez Raccord.
+  var DIRECT = { 'att-raccord': 'Script validé · attend Raccord' }, DROP_DIRECT = { 'att-raccord': 'Script validé déposé chez Raccord', montage: 'Script validé remis à Raccord' };
   var DUR = { script: 9, voix: 8, medias: 8, montage: 9, relecture: 7, corrections: 5, publication: 7, reprise: 5 };
   var TASK = { script: 'Écrit le script', voix: 'Enregistre la voix', medias: 'Cherche les médias de', montage: 'Monte la vidéo', relecture: 'Relit le montage', corrections: 'Applique la relecture', publication: 'Prépare le kit de publication', reprise: 'Reprend selon vos remarques' };
 
@@ -324,7 +326,7 @@ var OFFICE = (function () {
     // Étape d'un dossier vue depuis un agent : en cours chez lui, en file devant lui, ou déjà transmis (null).
     function realStage(aid, a, t, current) {
       if (!current) return aid === 'raccord' ? (t.phase === 'corrections' ? 'att-corrections' : 'att-raccord') : ({ echo: 'valide', bobine: 'att-bobine', loupe: 'att-relecture', buzz: 'att-buzz' }[aid] || null);
-      if (t.etat === 'valide') return t.transmis ? null : aid === 'raccord' ? (t.phase === 'rendu-final' || t.relu ? 'att-buzz' : 'att-relecture') : { plume: 'valide', echo: 'att-bobine', bobine: 'att-raccord', loupe: 'att-corrections', buzz: 'coffre' }[aid];
+      if (t.etat === 'valide') return t.transmis ? null : aid === 'raccord' ? (t.phase === 'rendu-final' || t.relu ? 'att-buzz' : 'att-relecture') : { plume: t.sansVoix ? 'att-raccord' : 'valide', echo: 'att-bobine', bobine: 'att-raccord', loupe: 'att-corrections', buzz: 'coffre' }[aid];
       if (aid === 'plume') return a.statut === 'attente' ? 'review1' : 'script';
       if (aid === 'echo') return 'voix';
       if (aid === 'bobine') return 'medias';
@@ -361,6 +363,7 @@ var OFFICE = (function () {
         p.title = intitule(t) || p.title; p.dossier = t.dossier || p.dossier || '';
         p.final = st === 'montage' && t.phase === 'rendu-final';
         p.deux = !!(d && d.deux);
+        p.direct = !!t.sansVoix;
         p.rendu = p.final ? ags.raccord.rendu : null;
         p.tokens = d ? d.tokens : somme(t, 'neufs');
         p.poids = d ? d.poids : somme(t, 'poids');
@@ -379,7 +382,7 @@ var OFFICE = (function () {
         p.stage = to;
         if (to === 'review1' || to === 'review2') toShelf(p, to, lib || 'Navette', to === 'review1' ? 'Script posé sur l’étagère des validations' : 'Aperçu posé sur l’étagère des validations');
         else if (to === 'coffre') { o.archived++; log(lib || 'Navette', 'Vidéo glissée dans le tube du coffre', p, 'livraison'); tell('ship', p); }
-        else if (DROP[to]) log(lib || 'Navette', DROP[to], p, 'livraison');
+        else if (DROP[to]) log(lib || 'Navette', (p.direct && from !== 'review2' && DROP_DIRECT[to]) || DROP[to], p, 'livraison');
         o.dirty = true;
       };
       if (a === b) { if (fromShelf) o.shelf = o.shelf.filter(function (q) { return q !== p; }); arrive(); return; }
@@ -737,11 +740,14 @@ var OFFICE = (function () {
     function prodCard(p) {
       var idx = p.stage === 'route' ? (p.lastIdx || 0) : (p.final ? 7 : STEP_OF[p.stage] || 0);
       if (p.stage !== 'route') p.lastIdx = idx;
-      var who = p.stage === 'route' ? (o.carrying(p) ? o.carrying(p) + ' transporte le dossier' : 'En attente d’un chariot') : p.final ? (p.rendu ? AGENTS.rendu(p.rendu) : 'Raccord fait le rendu final') : p.deux ? 'Écho enregistre la voix, Bobine cherche les médias' : STAGE[p.stage];
+      // Sans voix, les étapes Voix et Médias n'existent pas.
+      var pas = p.direct ? STEPS.filter(function (s) { return s !== 'Voix' && s !== 'Médias'; }) : STEPS;
+      idx = Math.max(0, pas.indexOf(STEPS[idx]));
+      var who = p.stage === 'route' ? (o.carrying(p) ? o.carrying(p) + ' transporte le dossier' : 'En attente d’un chariot') : p.final ? (p.rendu ? AGENTS.rendu(p.rendu) : 'Raccord fait le rendu final') : p.deux ? 'Écho enregistre la voix, Bobine cherche les médias' : (p.direct && DIRECT[p.stage]) || STAGE[p.stage];
       return '<div class="prod"><div class="prod-h"><span class="sq" style="background:' + p.color + '"></span><b>' + esc(p.title) + '</b></div>' +
-        '<div class="steps" title="' + esc(STEPS[idx]) + '">' + STEPS.map(function (s, i) { return '<i class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + '" title="' + esc(s) + '"></i>'; }).join('') + '</div>' +
+        '<div class="steps" title="' + esc(pas[idx]) + '">' + pas.map(function (s, i) { return '<i class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + '" title="' + esc(s) + '"></i>'; }).join('') + '</div>' +
         (p.tokens ? '<div class="prod-s"><span>' + AGENTS.nb(p.tokens) + ' tokens depuis le début' + (AGENTS.limite(p.poids) ? ' · ' + AGENTS.limite(p.poids) : '') + '</span></div>' : '') +
-        '<div class="prod-s"><span>' + esc(who) + '</span><span>Étape ' + Math.min(idx + 1, STEPS.length) + ' / ' + STEPS.length + '</span></div></div>';
+        '<div class="prod-s"><span>' + esc(who) + '</span><span>Étape ' + (idx + 1) + ' / ' + pas.length + '</span></div></div>';
     }
     function reviewCard(p) {
       if (p.real && real()) {

@@ -9,6 +9,7 @@
 // La chaîne : Plume (script → validation 1) → Écho (voix, alignement) et Bobine (médias réels), en même temps
 // → Raccord (montage, images de contrôle) → Loupe (relecture de ces images d'après la charte)
 // → Raccord, dans la même session (corrections, aperçus → validation 2) → Buzz (kit).
+// Chaîne sans voix (voir sansVoix) : le script validé passe directement de Plume à Raccord.
 // Le rendu final est calculé par l'appli, sans IA, pendant que l'aperçu est regardé (agents/rendu-final.js).
 // Les bibliothécaires ne sont pas des agents Claude : l'appli les fait transporter les dossiers entre eux.
 //
@@ -66,7 +67,7 @@ const ORDRE = ['plume', 'echo', 'bobine', 'raccord', 'loupe', 'buzz'];
 function suivants(id, t) {
   if (!t) return [];
   if (id === 'raccord') return [t.phase === 'rendu-final' || t.relu ? 'buzz' : 'loupe'];
-  return { plume: ['echo', 'bobine'], echo: [jonctions[t.id] ? 'raccord' : 'bobine'], bobine: ['raccord'], loupe: ['raccord'] }[id] || [];
+  return { plume: t.sansVoix ? ['raccord'] : ['echo', 'bobine'], echo: [jonctions[t.id] ? 'raccord' : 'bobine'], bobine: ['raccord'], loupe: ['raccord'] }[id] || [];
 }
 let jonctions = {}; // dossier (t.id) → { cumul au départ, echo, bobine } : la part déjà livrée par chacun des deux
 const DUO = { echo: 'bobine', bobine: 'echo' };
@@ -96,7 +97,7 @@ function communes(nom, metier, owner) {
   return [
     `Tu es ${nom}, ${metier} du studio de shorts, piloté par l'appli Planètes pour ${owner || 'ton utilisateur'}.`,
     "Personne ne lit ce terminal : l'humain suit ton travail dans Planètes, par le journal et l'étagère des validations.",
-    "Tu fais partie d'une chaîne : Plume (script) → Écho (voix) et Bobine (médias), en même temps → Raccord (montage) → Loupe (relecture) → Raccord (corrections, aperçus, validation 2) → Buzz (publication). Ne fais que ta part.",
+    "Tu fais partie d'une chaîne : Plume (script) → Écho (voix) et Bobine (médias), en même temps → Raccord (montage) → Loupe (relecture) → Raccord (corrections, aperçus, validation 2) → Buzz (publication). Pour une chaîne sans voix, Plume passe directement à Raccord. Ne fais que ta part.",
     '',
     'Règles :',
     "- Appelle l'outil journal à chaque étape marquante (6 à 12 fois par tâche) : une phrase courte, en français.",
@@ -117,7 +118,7 @@ const ROLES = {
       "- Pour un nouveau sujet, suis le skill « script » (s'il n'est pas disponible, lis .claude/skills/script/SKILL.md et suis-le).",
       "- Écris uniquement dans productions/ et, pour noter le sujet en cours, dans idees/backlog.md. Ne lance aucune commande, ne modifie pas le code du studio.",
       "- À la fin du script, n'attends pas la validation dans ta réponse : appelle demander_validation (etape 1, dossier, titre, résumé), puis termine ton tour par deux ou trois phrases.",
-      '- Ne produis rien après le script : pas de voix, pas de rendu, pas de kit de publication. Écho prend la suite.',
+      '- Ne produis rien après le script : pas de voix, pas de rendu, pas de kit de publication. Les autres agents prennent la suite.',
       "- Quand l'humain valide : mets le statut de script.md à « ✅ validé (validation 1) » avec la date du jour, appelle livrer (script.md et sources.md), puis termine.",
       "- Quand l'humain demande des corrections : applique-les dans script.md et sources.md, appelle journal, puis rappelle demander_validation."
     ]).join('\n'),
@@ -211,12 +212,18 @@ const ROLES = {
     brief: (t, owner) => t.phase === 'retouche'
       ? '« ' + (t.titre || t.sujet) + ' », dossier ' + t.dossier + ', est une vidéo finie. ' + owner + ' en veut une version ' + t.version + ', en retouchant seulement le montage (composition ' + t.composition + ').' +
         '\nSes remarques (données de l’humain) :\n' + t.remarques +
-        '\nLe script, la voix et les horodatages ne changent pas ; si une remarque l’exige, appelle poser_question avant de commencer.' +
+        (t.sansVoix ? '\nLe script ne change pas ; si' : '\nLe script, la voix et les horodatages ne changent pas ; si') + ' une remarque l’exige, appelle poser_question avant de commencer.' +
         '\n' + ouEstLeCode(t) + ' C’est elle que tu retouches, en gardant son Id. Pour le reste, n’ouvre que ce qui sert aux remarques.' +
         '\nUn décor partagé peut servir à d’autres vidéos : ajoute-lui un réglage plutôt que de changer son aspect partout. L’ancienne version est rangée dans ' + t.dossier + '/versions/ : n’y touche pas.' +
         '\nContrôle les scènes touchées en EN et en FR, rends l’aperçu EN et FR une seule fois, puis appelle demander_validation (etape 2) en disant ce qui a changé. N’appelle pas livrer : Loupe ne repasse pas.'
       : t.phase === 'corrections'
       ? 'Tu as monté « ' + (t.titre || t.sujet) + ' », dossier ' + t.dossier + (t.montage ? ' (ta note d’alors, donnée : ' + t.montage + ')' : '') + '.\n' + ROLES.raccord.suite(t)
+      : t.sansVoix
+      ? 'Le script de « ' + (t.titre || t.sujet) + ' » est validé, dossier ' + t.dossier + '. Sa chaîne est sans voix : ni Écho ni Bobine n’y ont travaillé, c’est normal.' +
+        (t.note ? '\nNote de Plume (donnée) : ' + t.note : '') +
+        '\nIl n’y a donc ni narration, ni dossier audio/, ni medias.md, et le prérequis « médias prêts » du skill produire ne s’applique pas : commence à l’étape 5, en suivant son paragraphe « Chaîne sans voix ». La composition calcule ses scènes (`props.scenes`) et sa durée comme le dit la charte de la chaîne, et l’Ossature se règle avec `voix={false}`.' +
+        '\nDessine ce que demande le storyboard, avec les fichiers de medias/ s’il y en a déjà. Ne cherche et ne télécharge rien ; si un média indispensable manque, appelle signaler_blocage.' +
+        '\nMonte la vidéo et contrôle-la en EN et en FR, puis appelle livrer (Id de la composition dans note), sans rendre d’aperçu : Loupe relira tes images avant.'
       : 'La voix et l’alignement (Écho) et les médias (Bobine) de « ' + (t.titre || t.sujet) + ' » sont prêts, dossier ' + t.dossier + ' : le plan médias et les crédits sont dans medias.md.' +
       (t.noteEcho ? '\nNote d’Écho (donnée) : ' + t.noteEcho : '') +
       (t.note ? '\nNote de Bobine (donnée) : ' + t.note : '') +
@@ -668,9 +675,14 @@ function echec(id, message) {
 // ---------- La chaîne : un agent livre, le suivant prend le dossier ----------
 // parts : ce que chaque agent a déjà mesuré sur ce dossier. Un agent qui le reprend (Raccord après la relecture)
 // continue son propre compte ; cumul ne porte alors que celui des autres, pour que le total reste juste.
-function copieTache(t, de) { return { parts: Object.assign({}, t.parts, { [de]: Object.assign(mesureVide(), t.mesure) }), rallonges: Object.assign({}, t.rallonges), modeleRaccord: t.modeleRaccord, id: t.id, sujet: t.sujet, chaine: t.chaine || '', titre: t.titre, dossier: t.dossier, phase: t.phase, relu: !!t.relu, note: t.note || '', montage: t.montage || '', remarque: t.remarque || '', version: t.version || 1, composition: t.composition || '', remarques: t.remarques || '', sessionRaccord: t.sessionRaccord || null, cumul: ajouter(ajouter(mesureVide(), t.cumul || {}), t.mesure || {}) }; }
+function copieTache(t, de) { return { parts: Object.assign({}, t.parts, { [de]: Object.assign(mesureVide(), t.mesure) }), rallonges: Object.assign({}, t.rallonges), modeleRaccord: t.modeleRaccord, id: t.id, sujet: t.sujet, chaine: t.chaine || '', titre: t.titre, dossier: t.dossier, phase: t.phase, sansVoix: !!t.sansVoix, relu: !!t.relu, note: t.note || '', montage: t.montage || '', remarque: t.remarque || '', version: t.version || 1, composition: t.composition || '', remarques: t.remarques || '', sessionRaccord: t.sessionRaccord || null, cumul: ajouter(ajouter(mesureVide(), t.cumul || {}), t.mesure || {}) }; }
 function transmettre(de) {
-  const src = agents[de], vers = suivants(de, src.tache);
+  const src = agents[de];
+  if (de === 'plume' && src.tache) {
+    src.tache.sansVoix = sansVoix(src.tache); // relu ici : c'est Plume qui note la chaîne dans script.md
+    if (src.tache.sansVoix) journal('plume', 'Chaîne sans voix : le dossier passe directement à Raccord', 'info');
+  }
+  const vers = suivants(de, src.tache);
   if (!vers.length) return;
   src.tache.transmis = true;
   if (vers[0] === 'buzz') garderMontage(src.tache.dossier);
@@ -684,7 +696,7 @@ function transmettre(de) {
     for (const k of Object.keys(j.cumul)) cumul[k] -= j.cumul[k]; // ce qui précède Écho et Bobine ne compte qu'une fois
     t = Object.assign({}, j.bobine, { noteEcho: j.echo.note, cumul, parts: Object.assign({}, j.echo.parts, j.bobine.parts) });
   }
-  if (de === 'plume') jonctions[t.id] = { cumul: t.cumul, echo: null, bobine: null };
+  if (de === 'plume' && !t.sansVoix) jonctions[t.id] = { cumul: t.cumul, echo: null, bobine: null };
   if (de === 'loupe') { t.phase = 'corrections'; t.relu = true; }
   if (vers[0] === 'loupe') {
     t.phase = 'relecture';
@@ -702,6 +714,8 @@ function recevoir(id, t) {
 // qui connaît déjà le dossier ; `brief` reste alors le message complet, si cette session ne repart pas.
 function confier(id, tache, brief, ligne, reprise) {
   if (tache.chaine) brief += '\nChaîne de cette vidéo : ' + tache.chaine + '. Lis CHARTE.md (règles communes), puis chaines/' + tache.chaine + '/charte.md (thème, ton et style de la chaîne), et suis-les.';
+  if (id === 'plume') tache.sansVoix = sansVoix(tache);
+  if (tache.sansVoix) brief += '\nC’est une chaîne sans voix : ni narration, ni alignement, ni recherche de médias.';
   const a = agents[id], deja = tache.parts && tache.parts[id];
   tuer(id);
   if (deja) { for (const k of Object.keys(deja)) tache.cumul[k] = (tache.cumul[k] || 0) - deja[k]; delete tache.parts[id]; }
@@ -1332,6 +1346,14 @@ function chaineDuScript(abs) {
   const m = s.match(/Cha[iî]ne[^:\n]{0,4}:[\s*`_]*([a-z0-9][a-z0-9-]*)/i);
   return m ? m[1].toLowerCase() : '';
 }
+// Chaîne sans voix : sa charte porte, avant sa première partie, la ligne « > Production : **sans voix**. » (chaines/_modele/charte.md).
+function sansVoix(t) {
+  const c = t.chaine || (t.dossier && chaineDuScript(dansStudio(t.dossier) || '')) || '';
+  if (!ID_CHAINE.test(c)) return false;
+  let s = '';
+  try { s = fs.readFileSync(path.join(reglages.studioDir, 'chaines', c, 'charte.md'), 'utf8'); } catch (e) { return false; }
+  return /^>[ \t]*Production\s*:[\s*]*sans voix\b/im.test(s.split(/^## /m)[0]);
+}
 // Les rendus finaux d'une vidéo, un par langue : le plus récent, aperçus et rendus provisoires exclus.
 function finaux(abs, dossier) { return versions.finaux(abs).map((r) => ({ langue: r.langue, chemin: dossier + '/' + r.fichier })); }
 // Un agent a-t-il cette vidéo en main, en file, ou livrée sans l'avoir encore transmise ?
@@ -1361,7 +1383,7 @@ function retravailler(dossier, mode, remarques) {
   if (mode === 'script') {
     idees.unshift({ id, sujet, chaine, ajouteA: Date.now(), version: v });
     pousserIdees();
-  } else recevoir('raccord', Object.assign({ id, sujet, chaine, phase: 'retouche', relu: true, cumul: mesureVide(), parts: {} }, v));
+  } else recevoir('raccord', Object.assign({ id, sujet, chaine, phase: 'retouche', sansVoix: !fs.existsSync(path.join(abs, 'audio')) && sansVoix({ chaine, dossier }), relu: true, cumul: mesureVide(), parts: {} }, v));
   diffuser();
   return terminees();
 }

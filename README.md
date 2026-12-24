@@ -91,6 +91,9 @@ le modèle » ouvre une chaîne à partir de `chaines/_modele/charte.md`. Les r�
 sont en lecture seule : ils se modifient par une demande de fusion sur GitHub (studio), relue par un autre membre. Une nouvelle
 chaîne reste sur votre PC tant que son dossier n'est pas envoyé sur GitHub.
 
+**Chaîne sans voix** : sa charte porte, sous le titre, la ligne `> Production : **sans voix**.` Le script validé va alors directement
+au montage, sans Écho ni Bobine ; la composition calcule elle-même ses scènes et sa durée. Demande le studio du 20 décembre 2026 ou après.
+
 **Fichiers `.md`** : un clic sur un `.md` (étagère des validations, vidéos terminées, chartes) l'ouvre dans l'appli. On modifie
 ceux des productions et la charte de sa chaîne. Si un agent a modifié le fichier entre-temps, l'enregistrement est refusé :
 rouvrez-le, puis refaites vos changements. Les autres fichiers (vidéos, JSON) s'ouvrent toujours avec Windows.
