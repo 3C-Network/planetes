@@ -37,27 +37,48 @@ function numeros(abs) {
 function courante(abs) { return (numeros(abs).pop() || 0) + 1; }
 
 // ---------- Code du montage ----------
-// La composition déclarée dans Root.tsx, et tout ce qu'elle importe dans studio/src, de proche en proche.
+// Une vidéo a deux rangements possibles : inscrite dans Root.tsx, ou, depuis le 20/12/2026, dans son propre dossier
+// studio/src/compositions/<vidéo>/, dont un fichier exporte `composition` et que Root.tsx trouve seul.
+function texte(f) { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return ''; } }
+function parDossier(studioDir) { return /require\.context\(/.test(texte(path.join(studioDir, 'studio', 'src', 'Root.tsx'))); }
+function dansSonDossier(src, id) {
+  const racine = path.join(src, 'compositions');
+  let dossiers = [];
+  try { dossiers = fs.readdirSync(racine, { withFileTypes: true }).filter((e) => e.isDirectory()); } catch (e) { return null; }
+  for (const d of dossiers) for (const f of fs.readdirSync(path.join(racine, d.name))) {
+    if (!/\.tsx$/.test(f)) continue;
+    const abs = path.join(racine, d.name, f), t = texte(abs);
+    if (/export\s+const\s+composition\b/.test(t) && id.test(t)) return abs;
+  }
+  return null;
+}
+function tous(d) { return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tous(path.join(d, e.name)) : [path.join(d, e.name)])); }
+// Le fichier de la composition, et tout ce qu'il importe dans studio/src, de proche en proche. null : code introuvable.
 function codeDe(studioDir, composition) {
-  const src = path.join(studioDir, 'studio', 'src');
-  let root = '';
-  try { root = fs.readFileSync(path.join(src, 'Root.tsx'), 'utf8'); } catch (e) { return null; }
-  const i = root.search(new RegExp('id=["\']' + composition + '["\']'));
+  const src = path.join(studioDir, 'studio', 'src'), root = texte(path.join(src, 'Root.tsx')), id = new RegExp('id=\\{?["\']' + composition + '["\']');
+  const i = root.search(id);
   const nom = i < 0 ? null : (root.slice(i).match(/component=\{(\w+)\}/) || [])[1];
   const imp = nom && [...root.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"](\.[^'"]+)['"]/g)].find((m) => new RegExp('\\b' + nom + '\\b').test(m[1]));
   const resoudre = (de, vers) => {
     const base = path.resolve(path.dirname(de), vers);
     return ['', '.tsx', '.ts', '/index.tsx', '/index.ts'].map((x) => base + x).find((f) => f.startsWith(src + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile());
   };
-  const entree = imp && resoudre(path.join(src, 'Root.tsx'), imp[2]);
+  const inscrite = imp && resoudre(path.join(src, 'Root.tsx'), imp[2]), entree = inscrite || dansSonDossier(src, id);
   if (!entree) return null;
-  const vus = new Set([entree]);
+  const vus = new Set(inscrite ? [entree] : tous(path.dirname(entree))); // son dossier n'est qu'à elle : il est gardé en entier
   for (const f of vus) {
     if (!/\.tsx?$/.test(f)) continue;
     for (const m of fs.readFileSync(f, 'utf8').matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)) { const g = resoudre(f, m[1]); if (g) vus.add(g); }
   }
   const rel = (f) => path.relative(src, f).split(path.sep).join('/');
   return { src, entree: rel(entree), fichiers: [...vus].map(rel).sort() };
+}
+// Où est le code d'une composition, depuis la racine du studio ; '' s'il est introuvable.
+function fichierDe(studioDir, composition) { const c = codeDe(studioDir, composition); return c ? 'studio/src/' + c.entree : ''; }
+// La copie gardée avec la vidéo existe-t-elle, et correspond-elle à l'endroit où le code est rangé aujourd'hui ?
+function montageAJour(studioDir, abs, composition) {
+  const m = lire(path.join(abs, 'montage', 'montage.json')), ici = m && fichierDe(studioDir, composition);
+  return !!m && (!ici || ici === 'studio/src/' + m.entree);
 }
 // Copie ce code dans <dest>/montage/ : avec la voix et les médias, la vidéo se refait alors depuis son seul dossier.
 function sauverMontage(studioDir, dest, composition) {
@@ -90,7 +111,7 @@ function archiver(studioDir, abs, mode, remarques) {
   const f = finaux(abs), n = courante(abs), v = path.join(abs, 'versions', 'v' + n);
   if (!f.length) throw new Error('cette vidéo n’a pas de rendu final');
   const composition = f.slice().sort((x, y) => y.t - x.t)[0].composition, cout = lire(path.join(abs, 'cout.json')) || {};
-  if (!existe(abs, 'montage')) sauverMontage(studioDir, abs, composition);
+  if (!montageAJour(studioDir, abs, composition)) sauverMontage(studioDir, abs, composition);
   if (mode === 'montage' && !existe(abs, 'montage')) throw new Error('le code de son montage (« ' + composition + ' ») est introuvable sur ce PC. Vous pouvez repartir du script');
   try {
     fs.mkdirSync(v, { recursive: true });
@@ -136,4 +157,4 @@ function anciennes(abs) {
   return numeros(abs).reverse().map((n) => ({ version: n, rendus: finaux(path.join(abs, 'versions', 'v' + n)).map((r) => ({ langue: r.langue, chemin: 'versions/v' + n + '/' + r.fichier })) }));
 }
 
-module.exports = { finaux, courante, anciennes, archiver, revenir, sauverMontage };
+module.exports = { parDossier, fichierDe, montageAJour, finaux, courante, anciennes, archiver, revenir, sauverMontage };

@@ -186,16 +186,18 @@ const ROLES = {
     nom: 'Raccord',
     outils: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Skill'],
     autorises: ['Read', 'Glob', 'Grep', 'Skill', 'Edit(productions/**)', 'Edit(studio/src/**)',
-      'Bash(' + NPM + 'verifier:*)', 'Bash(' + NPM + 'catalogue:*)', 'Bash(' + NPM + 'controle:*)', 'Bash(' + NPM + 'planche:*)', 'Bash(' + NPM + 'rendu:*)',
+      'Bash(' + NPM + 'verifier:*)', 'Bash(' + NPM + 'catalogue:*)', 'Bash(' + NPM + 'controle:*)', 'Bash(' + NPM + 'planche:*)', 'Bash(' + NPM + 'rendu:*)', 'Bash(' + NPM + 'rythme:*)',
       'Bash(' + NPM + 'musique8bit:*)', 'Bash(' + NPM + 'bruitages:*)'],
     consigne: (owner) => communes('Raccord', 'le monteur', owner).concat([
       '- Ta part : les étapes 5 à 8 du skill « produire » (lis .claude/skills/produire/SKILL.md) : composition Remotion et contrôle visuel, puis, après la relecture de Loupe, corrections, aperçus et validation 2. Le rendu final est calculé par Planètes pendant la validation.',
       '- Pour commencer : `' + NPM + 'catalogue`, puis lis studio/CATALOGUE.md (le socle et une ligne par décor). Demande ensuite les réglages des décors retenus, tous en une fois : `' + NPM + 'catalogue -- NomA NomB`. N’ouvre le code d’un élément que pour le modifier. Pour la structure, lis studio/src/compositions/Modele.tsx (court) et pars de l’assemblage commun `ossature.tsx` : n’ouvre pas la composition d’une autre vidéo en entier. Les instants des mots sont dans audio/mots.<langue>.txt, bien plus court que le JSON. Si l’un des deux n’existe pas, le studio n’est pas à jour : lis src/ et le JSON.',
       '- La voix et l’alignement sont faits par Écho : ne les relance pas. Si l’audio pose problème, signale-le.',
-      '- Écris dans studio/src/ (composition de la vidéo, scènes réutilisables, accessoire de la mascotte, déclaration dans Root.tsx) et dans le dossier de la production (musique.json…). Ne touche pas au pipeline.',
+      '- Écris dans studio/src/ (composition de la vidéo, scènes réutilisables, accessoire de la mascotte) et dans le dossier de la production (musique.json…). Ne touche pas au pipeline.',
+      '- ' + rangement(),
       '- Lance les commandes depuis la racine du studio, sous cette forme exacte, sans `cd` :',
       '  `' + NPM + 'verifier`, `' + NPM + 'catalogue`, `' + NPM + 'controle -- <dossier> <langue> --composition=<Id> --images=… --planche`, `' + NPM + 'planche -- <dossier>/rendus/controle --filtre=<Id>.<langue>`, `' + NPM + 'rendu -- <dossier> <langue> --composition=<Id> --echelle=0.5`,',
       '  `' + NPM + 'musique8bit -- …`, `' + NPM + 'bruitages`. Toute autre commande sera refusée.',
+      ...(commandeStudio('rythme') ? ['  `' + NPM + 'rythme -- <dossier> <langue>` est aussi permis. Rends l’aperçu des deux langues en une commande (`rendu -- <dossier> en,fr …`), puis mesure leur rythme : une image figée de plus de 4 s se corrige, et l’aperçu se relance alors une fois, pas plus. Un plan long qui reste se signale dans le résumé de validation.'] : []),
       BASH,
       '- Un rendu dure plusieurs minutes : lance-le au premier plan avec un long délai (timeout de 1800000 ms), jamais en arrière-plan.',
       '- Lance `verifier` avant chaque contrôle et chaque rendu. Regarde les planches (outil Read, <dossier>/rendus/controle/planches/ : 9 images chacune), pas les images une par une ; ouvre une image en grand dès qu’un détail laisse un doute. Regroupe les images d’un même contrôle en une seule commande.',
@@ -210,7 +212,7 @@ const ROLES = {
       ? '« ' + (t.titre || t.sujet) + ' », dossier ' + t.dossier + ', est une vidéo finie. ' + owner + ' en veut une version ' + t.version + ', en retouchant seulement le montage (composition ' + t.composition + ').' +
         '\nSes remarques (données de l’humain) :\n' + t.remarques +
         '\nLe script, la voix et les horodatages ne changent pas ; si une remarque l’exige, appelle poser_question avant de commencer.' +
-        '\nLis cette composition, déclarée dans studio/src/Root.tsx : c’est elle que tu retouches, en gardant son Id. Si elle n’y est plus, son code est dans ' + t.dossier + '/versions/v' + (t.version - 1) + '/montage/ : remets-le en place. Pour le reste, n’ouvre que ce qui sert aux remarques.' +
+        '\n' + ouEstLeCode(t) + ' C’est elle que tu retouches, en gardant son Id. Pour le reste, n’ouvre que ce qui sert aux remarques.' +
         '\nUn décor partagé peut servir à d’autres vidéos : ajoute-lui un réglage plutôt que de changer son aspect partout. L’ancienne version est rangée dans ' + t.dossier + '/versions/ : n’y touche pas.' +
         '\nContrôle les scènes touchées en EN et en FR, rends l’aperçu EN et FR une seule fois, puis appelle demander_validation (etape 2) en disant ce qui a changé. N’appelle pas livrer : Loupe ne repasse pas.'
       : t.phase === 'corrections'
@@ -266,6 +268,18 @@ const ROLES = {
   }
 };
 
+// Le studio range chaque vidéo dans son dossier depuis le 20/12/2026 ; avant, il fallait l'inscrire dans Root.tsx.
+function commandeStudio(nom) { return !!((lireJson(path.join(reglages.studioDir || '', 'studio', 'package.json')) || {}).scripts || {})[nom]; }
+function rangement() {
+  return versions.parDossier(reglages.studioDir || '')
+    ? 'La composition d’une nouvelle vidéo va dans son propre dossier, studio/src/compositions/<nom du dossier de la production>/, et son fichier exporte `composition` (sa `<Composition>`, comme dans Modele.tsx). Root.tsx la trouve seul : n’y touche pas. Une vidéo déjà inscrite dans Root.tsx reste où elle est.'
+    : 'Déclare la composition dans studio/src/Root.tsx.';
+}
+function ouEstLeCode(t) {
+  const f = versions.fichierDe(reglages.studioDir, t.composition);
+  return f ? 'Son code est dans ' + f + '.'
+    : 'Son code n’est plus dans studio/src : une copie est dans ' + t.dossier + '/versions/v' + (t.version - 1) + '/montage/. Remets sa composition en place, imports corrigés. ' + rangement();
+}
 // Ce que chacun doit savoir quand la vidéo est une nouvelle version d'une vidéo finie (ajouté à son premier message).
 function noteVersion(id, t) {
   if (!(t.version > 1) || (id === 'raccord' && t.phase)) return '';
@@ -274,7 +288,7 @@ function noteVersion(id, t) {
     plume: 'Repars de script.md et de sources.md, dans le même dossier : garde les faits sourcés et ce qui marche, change ce que visent les remarques. Une nouvelle version ne doit pas ressembler à un doublon : titre, première phrase et premier plan nettement différents. Ajoute « Version : ' + t.version + ' » dans l’en-tête de script.md, avec une ligne sur ce qui change, et remets son statut en attente de validation 1.',
     echo: 'Le script a changé : refais les narrations, les mots clés, la voix et l’alignement. Ne reprends pas l’ancienne voix.',
     bobine: 'medias.md et medias/ contiennent déjà les médias d’avant : relis medias.md, garde ceux qui servent encore, ne cherche que ce qui manque au nouveau script, puis mets medias.md à jour.',
-    raccord: 'Sa composition existe déjà (' + t.composition + ', déclarée dans studio/src/Root.tsx ; copie de son code dans ' + v + '/montage/) : adapte-la au nouveau script, en gardant son Id, plutôt que de repartir de zéro.',
+    raccord: 'Sa composition, ' + t.composition + ', existe déjà. ' + ouEstLeCode(t) + ' Adapte-la au nouveau script, en gardant son Id, plutôt que de repartir de zéro.',
     buzz: 'publication.md est encore le kit de l’ancienne version : récris-le pour la nouvelle, avec un titre et une accroche nettement différents. Si ' + t.dossier + '/publiee.json existe, l’ancienne est en ligne : conseille de la passer en privé plutôt que de la supprimer, pour garder ses chiffres.'
   }[id] || '');
 }
@@ -1026,8 +1040,8 @@ function outil(id, nom, entree) {
 // Le journal parle français, pas terminal : « Génère la voix (FR) » plutôt que la commande npm.
 function commandeEnClair(cmd) {
   cmd = cmd.replace(/\s+/g, ' ').trim();
-  const langue = (cmd.match(/\s(en|fr)(\s|$)/i) || [])[1];
-  const L = langue ? ' (' + langue.toUpperCase() + ')' : '';
+  const langue = (cmd.match(/\s(en|fr|en,fr|fr,en)(\s|$)/i) || [])[1];
+  const L = langue ? ' (' + langue.toUpperCase().replace(',', ' et ') + ')' : '';
   const npm = (cmd.match(/^npm --prefix studio run ([\w-]+)/) || [])[1];
   if (npm === 'voix') return 'Génère la voix' + L;
   if (npm === 'aligner') return 'Cale les sous-titres sur la voix' + L;
@@ -1035,6 +1049,7 @@ function commandeEnClair(cmd) {
   if (npm === 'controle') return 'Prend des images de contrôle du montage' + L;
   if (npm === 'rendu') return (/--echelle=1(\s|$)/.test(cmd) ? 'Rend la vidéo finale' : 'Rend un aperçu de la vidéo') + L + ' · quelques minutes';
   if (npm === 'catalogue') return 'Consulte les scènes disponibles';
+  if (npm === 'rythme') return 'Mesure le rythme de l’aperçu' + L;
   if (npm === 'verifier') return 'Vérifie que le montage compile';
   if (npm === 'planche') return /sources_video|medias\//.test(cmd) ? 'Regarde une vidéo source en planche d’images' : 'Assemble des planches d’images pour relire la vidéo';
   if (npm === 'chercher') { const r = (cmd.match(/chercher -- "([^"]+)"/) || [])[1]; return (/--commons/.test(cmd) ? 'Cherche des images' : /--sons/.test(cmd) ? 'Cherche les sons du jeu' : 'Cherche des vidéos') + (r ? ' : « ' + r + ' »' : ''); }
@@ -1362,9 +1377,13 @@ function garderMontage(dossier) {
   const abs = dansStudio(dossier), f = abs ? versions.finaux(abs).sort((x, y) => y.t - x.t)[0] : null;
   try { return !!f && versions.sauverMontage(reglages.studioDir, abs, f.composition); } catch (e) { console.log('[agents] code du montage : ' + e.message); return false; }
 }
-// Vidéos finies avant la 1.3.2 : leur code n'a pas été gardé, on le fait au lancement.
+// Au lancement : vidéos finies avant la 1.3.2, dont le code n'a pas été gardé, ou dont le code a changé d'endroit depuis.
 function rattraperMontages() {
-  for (const v of terminees().videos) if (!v.enCours && v.rendus.length && !fs.existsSync(path.join(dansStudio(v.dossier), 'montage'))) garderMontage(v.dossier);
+  for (const v of terminees().videos) {
+    if (v.enCours || !v.rendus.length) continue;
+    const abs = dansStudio(v.dossier), f = versions.finaux(abs).sort((x, y) => y.t - x.t)[0];
+    if (!versions.montageAJour(reglages.studioDir, abs, f.composition)) garderMontage(v.dossier);
+  }
 }
 // Le coût gardé dans un dossier, dans l'ordre de la chaîne ; null s'il n'a pas été mesuré (vidéos d'avant la 1.2.3).
 function coutDe(abs) {

@@ -1,18 +1,21 @@
 // Teste « Retravailler cette vidéo » : ancienne version rangée, retouche du montage, nouveau script, abandon, retour.
-// Electron et les programmes sont simulés ici même : rien n'est lancé. Usage : node dev/test-versions.js
+// Electron et les programmes sont simulés ici même : ni Claude ni le studio ne sont lancés. Usage : node dev/test-versions.js
+// Tout est joué deux fois : vidéo inscrite dans Root.tsx, puis (« nouveau ») rangée dans son propre dossier.
 'use strict';
 const Module = require('module'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), { EventEmitter } = require('events'), { PassThrough } = require('stream');
 const P = path.join(__dirname, '..') + path.sep, tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'versions-')), studio = path.join(tmp, 'studio'), D = 'productions/2026-12-13_test', abs = path.join(studio, D), src = path.join(studio, 'studio/src');
+const { spawnSync } = require('child_process'), nouveau = process.argv[2] === 'nouveau', C = nouveau ? 'compositions/2026-12-13_test/MaVideo.tsx' : 'compositions/MaVideo.tsx';
+const code = (n) => (nouveau ? "import {Decor} from '../../scenes/Decor';\nexport const composition = (\n\t<Composition id=\"MaVideo\" component={MaVideo} />);" : "import {Decor} from '../scenes/Decor';") + ' // code ' + n;
 const ecrire = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, lire = (f) => fs.readFileSync(f, 'utf8'), ici = (f) => fs.existsSync(path.join(abs, f));
-ecrire(path.join(studio, 'AGENTS.md'), '#'); ecrire(path.join(studio, '.claude/skills/script/SKILL.md'), '#'); ecrire(path.join(studio, 'chaines/crash-test/charte.md'), '#');
-ecrire(path.join(src, 'Root.tsx'), "import {autre, MaVideo} from './compositions/MaVideo';\n<Composition id=\"MaVideo\" component={MaVideo} />");
-ecrire(path.join(src, 'compositions/MaVideo.tsx'), "import {Decor} from '../scenes/Decor'; // code v1"); ecrire(path.join(src, 'scenes/Decor.tsx'), "import React from 'react';"); ecrire(path.join(src, 'scenes/Autre.tsx'), '');
+ecrire(path.join(studio, 'AGENTS.md'), '#'); ecrire(path.join(studio, 'studio/package.json'), JSON.stringify({ scripts: nouveau ? { rythme: 'x' } : {} })); ecrire(path.join(studio, '.claude/skills/script/SKILL.md'), '#'); ecrire(path.join(studio, 'chaines/crash-test/charte.md'), '#');
+ecrire(path.join(src, 'Root.tsx'), nouveau ? "const videos = require.context('./compositions', true, /x/);" : "import {autre, MaVideo} from './compositions/MaVideo';\n<Composition id=\"MaVideo\" component={MaVideo} />");
+ecrire(path.join(src, C), code('v1')); if (nouveau) ecrire(path.join(src, 'compositions/2026-12-13_test/reglages.json'), '{}'); ecrire(path.join(src, 'scenes/Decor.tsx'), "import React from 'react';"); ecrire(path.join(src, 'scenes/Autre.tsx'), '');
 for (const [f, t] of Object.entries({ 'script.md': 'script v1', 'sources.md': 's', 'publication.md': 'kit v1', 'medias.md': 'm', 'narration.en.json': '{}', 'narration.fr.json': '{}', 'motscles.json': '{}', 'audio/voix.en.wav': 'voix v1', 'medias/images/a.png': 'x',
   'rendus/MaVideo.en.mp4': 'en v1', 'rendus/MaVideo.fr.mp4': 'fr v1', 'rendus/MaVideo.en.apercu.mp4': 'a', 'rendus/controle/x.png': 'x', 'cout.json': JSON.stringify({ titre: 'Ma vidéo', chaine: 'crash-test', total: { neufs: 5, limite: 0.1 }, agents: { plume: { neufs: 5, limite: 0.1, modele: 'claude-sonnet-5-5' } } }) })) ecrire(path.join(abs, f), t);
 ecrire(path.join(tmp, 'agents.json'), JSON.stringify({ reglages: { studioDir: studio, owner: 'T' }, agents: {} }));
 
 // Faux claude : chaque agent fait sa part dès son premier message, sauf s'il est dans `muets`.
-const recus = [], vivants = new Set(), muets = new Set(); let rendus = 0;
+let consigne = ''; const recus = [], vivants = new Set(), muets = new Set(); let rendus = 0;
 const spawn = (exe, args) => {
   const p = new EventEmitter(); p.pid = 1 + Math.floor(Math.random() * 1e6); p.exitCode = null; p.stdout = new PassThrough(); p.stderr = new PassThrough(); p.stdin = new PassThrough();
   if (/run rendu/.test(exe)) { // le rendu final de l'appli
@@ -23,7 +26,7 @@ const spawn = (exe, args) => {
   vivants.add(p); p.mort = () => { if (vivants.delete(p)) p.emit('exit', 0); };
   const out = (o) => p.stdout.write(JSON.stringify(o) + '\n');
   p.stdin.on('data', (b) => String(b).split('\n').filter(Boolean).forEach((l) => {
-    const t = JSON.parse(l).message.content, qui = (args.join(' ').match(/Tu es ([^ ,]+),/) || [])[1]; recus.push({ qui, t });
+    const t = JSON.parse(l).message.content, qui = (args.join(' ').match(/Tu es ([^ ,]+),/) || [])[1]; recus.push({ qui, t }); if (qui === 'Raccord') consigne = args.join(' ');
     out({ type: 'system', subtype: 'init', session_id: 's' + p.pid, mcp_servers: [{ name: 'planetes', status: 'connected' }] });
     if (muets.has(qui)) return;
     const outil = (n, input) => out({ type: 'assistant', message: { id: 'm' + recus.length + n, model: 'claude-sonnet-5-5', usage: { output_tokens: 10 }, content: [{ type: 'tool_use', id: 'o' + recus.length + n, name: 'mcp__planetes__' + n, input }] } });
@@ -57,16 +60,18 @@ const statut = async (id) => (await etat()).agents[id].statut, dernier = (qui) =
   assert.ok(!(await ipc('agents-retravailler', D, 'script', 'r')).ok, 'déjà en chantier'); assert.ok(!(await ipc('agents-revenir', D)).ok);
   assert.ok(!(await ipc('agents-retravailler', D + '/versions/v1', 'script', 'r')).ok, 'pas une ancienne version');
   assert.ok(ici('versions/v1/rendus/MaVideo.en.mp4') && !ici('versions/v1/rendus/controle') && ici('audio/voix.en.wav') && ici('medias/images/a.png') && !ici('versions/v1/medias'));
-  assert.ok(ici('versions/v1/montage/compositions/MaVideo.tsx') && ici('versions/v1/montage/scenes/Decor.tsx') && !ici('versions/v1/montage/scenes/Autre.tsx'));
+  assert.ok(ici('versions/v1/montage/' + C) && (!nouveau || ici('versions/v1/montage/compositions/2026-12-13_test/reglages.json')) && ici('versions/v1/montage/scenes/Decor.tsx') && !ici('versions/v1/montage/scenes/Autre.tsx'));
   await attendre(async () => (await statut('raccord')) === 'attente', 'validation 2');
   assert.ok(/version 2/.test(dernier('Raccord')) && /Accroche trop lente/.test(dernier('Raccord')) && /composition MaVideo/.test(dernier('Raccord')) && /Chaîne de cette vidéo : crash-test/.test(dernier('Raccord')));
-  fs.writeFileSync(path.join(src, 'compositions/MaVideo.tsx'), '// code v2');
+  assert.ok(dernier('Raccord').includes('Son code est dans studio/src/' + C + '.'));
+  assert.ok(nouveau ? /dans son propre dossier/.test(consigne) && /rythme --/.test(consigne) : /Déclare la composition dans studio\/src\/Root/.test(consigne) && !/rythme --/.test(consigne));
+  fs.writeFileSync(path.join(src, C), code('v2'));
   await ipc('agents-valider', 'raccord', 'ok', '');
   await attendre(async () => lire(path.join(abs, 'publication.md')) === 'kit v2' && (await statut('buzz')) === 'libre', 'kit v2');
   assert.ok(/version 2/.test(dernier('Buzz'))); assert.deepStrictEqual([...new Set(recus.map((x) => x.qui))], ['Raccord', 'Buzz']);
   v = await video(); assert.deepStrictEqual([v.enCours, v.rendus.length, v.titre], [false, 2, 'Ma vidéo']);
   assert.strictEqual(lire(path.join(abs, 'rendus/MaVideo.en.mp4')), 'en v2'); assert.strictEqual(lire(path.join(abs, 'versions/v1/rendus/MaVideo.en.mp4')), 'en v1'); assert.strictEqual(lire(path.join(abs, 'versions/v1/publication.md')), 'kit v1');
-  assert.strictEqual(lire(path.join(abs, 'montage/compositions/MaVideo.tsx')), '// code v2');
+  assert.strictEqual(lire(path.join(abs, 'montage', C)), code('v2'));
   assert.deepStrictEqual([v.cout.agents.map((x) => x.nom), v.anciennes[0].cout.agents.map((x) => x.nom)], [['Raccord', 'Buzz'], ['Plume']], 'un coût par version');
   const c1 = JSON.parse(lire(path.join(abs, 'versions/v1/cout.json'))), c2 = JSON.parse(lire(path.join(abs, 'cout.json'))); assert.ok(c1.agents.plume && !c2.agents.plume && c2.agents.raccord && c2.version === 2);
   r = await ipc('agents-publiee', D, { plateforme: 'TikTok', langue: 'FR', lien: 'https://exemple.fr/v', date: '2026-12-17' }); assert.strictEqual(r.videos[0].publiee[0].version, 2);
@@ -80,15 +85,15 @@ const statut = async (id) => (await etat()).agents[id].statut, dernier = (qui) =
   assert.ok(/Autre angle/.test(dernier('Plume')) && /Version : 3/.test(dernier('Plume')));
   await ipc('agents-valider', 'plume', 'ok', '');
   await attendre(async () => (await statut('raccord')) === 'travail', 'montage');
-  assert.ok(/refais les narrations/.test(dernier('Écho')) && recus.some((x) => x.qui === 'Bobine' && /ne cherche que ce qui manque/.test(x.t)) && /adapte-la au nouveau script/.test(dernier('Raccord')));
-  fs.writeFileSync(path.join(src, 'compositions/MaVideo.tsx'), '// code v3 en cours');
+  assert.ok(/refais les narrations/.test(dernier('Écho')) && recus.some((x) => x.qui === 'Bobine' && /ne cherche que ce qui manque/.test(x.t)) && /Adapte-la au nouveau script/.test(dernier('Raccord')));
+  fs.writeFileSync(path.join(src, C), code('v3 en cours'));
   await ipc('agents-arreter', 'raccord');
   v = await video(); assert.deepStrictEqual([v.enCours, v.version, v.rendus.length], [false, 3, 0]);
   r = await ipc('agents-revenir', D); assert.ok(r.ok, r.erreur); v = r.videos[0];
   assert.deepStrictEqual([v.version, v.rendus.length, v.anciennes.length], [2, 2, 1]);
   assert.deepStrictEqual([lire(path.join(abs, 'script.md')), lire(path.join(abs, 'audio/voix.en.wav')), lire(path.join(abs, 'publication.md'))], ['script v1', 'voix v1', 'kit v2']);
-  assert.strictEqual(lire(path.join(src, 'compositions/MaVideo.tsx')), '// code v2');
-  assert.deepStrictEqual([lire(path.join(abs, 'versions/brouillon-v3/script.md')), lire(path.join(abs, 'versions/brouillon-v3/montage/compositions/MaVideo.tsx')), lire(path.join(abs, 'versions/brouillon-v3/audio/voix.en.wav'))], ['script v2', '// code v3 en cours', 'voix v2']);
+  assert.strictEqual(lire(path.join(src, C)), code('v2'));
+  assert.deepStrictEqual([lire(path.join(abs, 'versions/brouillon-v3/script.md')), lire(path.join(abs, 'versions/brouillon-v3/montage', C)), lire(path.join(abs, 'versions/brouillon-v3/audio/voix.en.wav'))], ['script v2', code('v3 en cours'), 'voix v2']);
 
   // 3. Retirée de la file avant d'avoir commencé : l'ancienne reprend sa place.
   await ipc('agents-production', false);
@@ -100,11 +105,18 @@ const statut = async (id) => (await etat()).agents[id].statut, dernier = (qui) =
   const vrai = fs.renameSync; fs.renameSync = (a, b) => { if (/audio$/.test(a)) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return vrai(a, b); };
   r = await ipc('agents-retravailler', D, 'script', 'Encore'); fs.renameSync = vrai;
   assert.ok(!r.ok && /fermez le lecteur/.test(r.erreur)); v = await video(); assert.deepStrictEqual([v.version, v.rendus.length, ici('versions/v2'), v.titre], [2, 2, false, 'Ma vidéo']);
+  // Studio mis à jour, code déplacé dans le dossier de la vidéo : la copie gardée suit.
+  if (!nouveau) {
+    const V = require(P + 'agents/versions.js'), N = 'compositions/2026-12-13_test/MaVideo.tsx';
+    assert.ok(V.montageAJour(studio, abs, 'MaVideo'));
+    ecrire(path.join(src, N), 'export const composition = <Composition id="MaVideo" />;'); fs.rmSync(path.join(src, C)); fs.writeFileSync(path.join(src, 'Root.tsx'), 'require.context(1)');
+    assert.ok(!V.montageAJour(studio, abs, 'MaVideo') && V.parDossier(studio) && V.fichierDe(studio, 'MaVideo') === 'studio/src/' + N);
+  }
   // 5. Sans le code, pas de retouche ; le script reste possible.
-  fs.rmSync(path.join(abs, 'montage'), { recursive: true }); fs.writeFileSync(path.join(src, 'Root.tsx'), '');
+  fs.rmSync(path.join(abs, 'montage'), { recursive: true }); fs.writeFileSync(path.join(src, 'Root.tsx'), ''); fs.rmSync(path.join(src, 'compositions'), { recursive: true });
   r = await ipc('agents-retravailler', D, 'montage', 'x'); assert.ok(!r.ok && /introuvable sur ce PC/.test(r.erreur) && !ici('versions/v2'));
   assert.ok((await ipc('agents-retravailler', D, 'script', 'x')).ok);
-  console.log('Versions : tous les tests passent.');
+  console.log('Versions (' + (nouveau ? 'un dossier par vidéo' : 'Root.tsx') + ') : tous les tests passent.');
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* nettoyé plus tard */ }
-  process.exit(0);
+  process.exit(nouveau ? 0 : spawnSync(process.execPath, [__filename, 'nouveau'], { stdio: 'inherit' }).status);
 })().catch((e) => { console.error('ÉCHEC : ' + e.stack); process.exit(1); });

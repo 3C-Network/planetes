@@ -111,6 +111,8 @@ nouvelle en route, **Revenir à la version 1** remet tout en place et met l'essa
 
 **Code des montages** : à la livraison de la vidéo finale, l'appli le copie dans `montage/` du dossier de la production (et, au
 lancement, pour les vidéos déjà finies). Ce dossier n'est pas sur GitHub : il reste à sauvegarder avec les productions.
+L'appli trouve ce code où qu'il soit : vidéo inscrite dans `Root.tsx`, ou rangée dans `studio/src/compositions/<vidéo>/` (studio
+depuis le 20 décembre 2026). Raccord suit le rangement du studio installé.
 
 **Mise en veille** : le PC ne s'endort pas tout seul tant qu'un agent travaille ou qu'une vidéo se calcule (sur batterie,
 l'écran reste aussi allumé). Quand plus rien ne tourne, il retrouve ses réglages. Fermer le capot l'endort toujours.
